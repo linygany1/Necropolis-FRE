@@ -130,7 +130,7 @@ namespace StaffModCore
                     weapon = Inventory.Get(actor.gameObject, true).GetActiveEquippedFromBone("j_r_weapon", true) as WeaponBody;
                 if (weapon != null && (weapon.ItemDef == null || !Powers.TryGetValue(weapon.ItemDef.id, out power))) weapon = null;
             }
-            glow.Hold(weapon);
+            glow.Hold(weapon, power == Lamp);
             if (weapon == null) return;
             if (slam.Active) glow.Set(slam.Glow);
             else glow.Set(cooldowns.Glow(power), cooldowns.Lamp(power), cooldowns.BlinkPhase(power));
@@ -487,7 +487,8 @@ namespace StaffModCore
         }
 
         // 0 сразу после применения, до 0,45 к концу перезарядки, вспышка до 3 и ровная 1, когда готово.
-        // Светильник, пока разряжен, светит ровно вполсилы.
+        // Светильник, пока разряжен, светит ровно с силой LampEmpty.
+        const float LampEmpty = 0.35f, LampBlink = 0.7f;
         public float Glow(Power power)
         {
             float t;
@@ -496,7 +497,7 @@ namespace StaffModCore
             if (left > 0f)
             {
                 float blink = BlinkPhase(power);
-                if (power.Duration > 0f) return Mathf.Lerp(Mathf.Lerp(0.5f, 1f, Lamp(power)), 0.85f, blink);
+                if (power.Duration > 0f) return Mathf.Lerp(Mathf.Lerp(LampEmpty, 1f, Lamp(power)), LampBlink, blink);
                 float charge = 0.45f * (1f - left / power.Cooldown);
                 return Mathf.Lerp(charge, 0.4f + 0.6f * charge, blink); // вспышка всегда тусклее готового посоха
             }
@@ -521,8 +522,12 @@ namespace StaffModCore
 
         // Самый большой радиус света у остальных посохов игры 5, у светильника вдвое больше.
         const float LampRange = 10f;
-        // Светильник: свет вокруг сильнее, а сам кристалл чуть тусклее обычного, чтобы не слепил.
-        const float LampGlow = -0.3f, LampLight = 0.8f;
+        // Светильник выглядит как синий посох: те же цвет и яркость кристалла, тот же цвет света.
+        // У синего свечение (0.412, 2.976, 2.976, 3), но материал светильника при тех же числах заметно ярче, отсюда 0.42.
+        static readonly Color LampColor = new Color(0.412f, 2.976f, 2.976f, 3f) * 0.42f;
+        static readonly Color LampLightColor = new Color(0.139f, 0.993f, 0.993f, 1f);
+        static readonly System.Reflection.FieldInfo LightColor = typeof(NecroLight).GetField("m_Color",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
         // У посоха призыва сам кристалл невидим: игра прячет его и рисует поверх призрачный слой.
         // Поэтому гаснет, мигает и вспыхивает именно этот слой. Разряженный он почти прозрачный, как стекло.
         const string GhostStaff = "StaffOfWTF";
@@ -530,17 +535,20 @@ namespace StaffModCore
         const float GhostDim = 0.2f, GhostBase = 0.07f, GhostBlink = 0.18f, GhostFlash = 0.3f;
         static readonly System.Reflection.FieldInfo LightRange = typeof(NecroLight).GetField("m_Range",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
-        bool ghost;
+        readonly List<Color> lightColors = new List<Color>();
+        bool ghost, lantern;
         WeaponBody held;
 
-        public void Hold(WeaponBody weapon)
+        public void Hold(WeaponBody weapon, bool isLamp)
         {
             if (held == weapon && (weapon != null || (object)held == null)) return;
+            lantern = false;
             Set(1f); // отпущенный посох снова светит как обычно
-            renderers.Clear(); colors.Clear(); lights.Clear(); intensities.Clear(); ranges.Clear();
+            renderers.Clear(); colors.Clear(); lights.Clear(); intensities.Clear(); ranges.Clear(); lightColors.Clear();
             held = weapon;
             ghost = weapon != null && weapon.ItemDef.id == GhostStaff;
             if (weapon == null) return;
+            lantern = isLamp;
             foreach (MeshRenderer r in weapon.GetComponentsInChildren<MeshRenderer>(true))
             {
                 Material m = r.sharedMaterial;
@@ -556,6 +564,7 @@ namespace StaffModCore
             {
                 lights.Add(l);
                 intensities.Add((float)LightIntensity.GetValue(l));
+                lightColors.Add((Color)LightColor.GetValue(l));
                 ranges.Add(LightRange == null ? 0f : (float)LightRange.GetValue(l));
             }
         }
@@ -566,7 +575,7 @@ namespace StaffModCore
             {
                 if (renderers[i] == null) continue;
                 renderers[i].GetPropertyBlock(block);
-                block.SetColor("_EmissionColor", colors[i] * (k + LampGlow * lamp));
+                block.SetColor("_EmissionColor", (lantern ? LampColor : colors[i]) * k);
                 if (ghost)
                 {
                     float c = Mathf.Lerp(GhostDim, 1f, Mathf.Max(k, blink));
@@ -579,7 +588,8 @@ namespace StaffModCore
             {
                 if (lights[i] == null) continue;
                 bool small = ranges[i] <= 2f; // маленький свет у самого кристалла светильником не усиливаем
-                LightIntensity.SetValue(lights[i], intensities[i] * (k + (small ? 0f : LampLight * lamp) + (ghost ? 0.3f * blink : 0f)));
+                LightIntensity.SetValue(lights[i], intensities[i] * (k + (ghost ? 0.3f * blink : 0f)));
+                LightColor.SetValue(lights[i], lantern ? LampLightColor : lightColors[i]);
                 if (lamp != lampNow && !small)
                 {
                     LightRange.SetValue(lights[i], Mathf.Lerp(ranges[i], LampRange, lamp));
