@@ -12,6 +12,7 @@ using UnityEngine.UI;
 namespace StaffModCore
 {
     // Запас болтов: 40 на героя, из них 10 в арбалете. Общий для всех арбалетов, хранится в сохранении игры.
+    // Огнемёт болтов не тратит, у него нагрев (Heat.cs).
     public static class Crossbow
     {
         const int Max = 40;
@@ -82,6 +83,7 @@ namespace StaffModCore
             foreach (Shot heavy in shots)
                 foreach (Shot light in shots)
                     if (heavy.Heavy && !light.Heavy && light.Def.group == heavy.Def.group) heavy.Light = light.Def;
+            Heat.Apply(data);
             Debug.Log("[StaffMod] crossbow ammo " + Magazine + "/" + Max + ", shots " + shots.Count);
         }
 
@@ -117,14 +119,17 @@ namespace StaffModCore
                 weapon = inv.GetActiveEquippedFromBone(Bone, true) as WeaponBody;
                 if (weapon != null && (weapon.ItemDef == null || weapon.ItemDef.moveSet != MoveSetName)) weapon = null;
             }
-            UpdateCounter(weapon == null || !actor.IsAlive ? null : inv);
+            bool hot = Heat.Is(weapon); // огнемёт: вместо болтов нагрев
+            UpdateCounter(weapon == null || !actor.IsAlive ? null : inv, hot);
             UpdateShop(inv);
             UpdateSlow();
+            if (!hot) Heat.Update(actor, null, false);
             if (weapon == null) { current = null; wantReload = false; wantSound = false; Mute(actor, false); return; }
 
             bool fired = (bool)Triggered.GetValue(weapon);
             if (weapon != current) { current = weapon; wasFired = fired; wantReload = false; }
             Shot shot = actor.IsAlive && actor.IsAttacking ? Find(actor.CurrentAction) : null;
+            if (hot) { UpdateHot(actor, weapon, shot, fired); return; }
             if (fired && !wasFired && armed)
             {
                 int loaded = Loaded(inv);
@@ -147,6 +152,37 @@ namespace StaffModCore
             if (shot == null) wantSound = false;
             if (shot != null) Attacking(actor, inv, shot, fired);
             else if (wantReload && CanReload(actor)) Reload(actor, inv);
+        }
+
+        static bool hotShot; // последний выстрел огнемёта был настоящим, а не вхолостую
+
+        static void UpdateHot(Actor actor, WeaponBody weapon, Shot shot, bool fired)
+        {
+            wantReload = false;
+            wantSound = false;
+            if (fired && !wasFired)
+            {
+                hotShot = armed;
+                if (armed)
+                {
+                    int count = shot != null && shot.Heavy ? FanBolts : 1;
+                    if (count > 1) Fan(actor, weapon, shot.Def, count);
+                    Heat.Add(count, actor, weapon, shot != null ? shot.Def : null);
+                }
+                else Say("Огнемёт перегрет: остынет через " + Mathf.CeilToInt(Heat.Left) + " с");
+            }
+            wasFired = fired;
+            Heat.Update(actor, weapon, shot != null);
+            Spread(weapon);
+            SetArmed(!Heat.Overheated);
+            foreach (Shot s in shots)
+                if (s.Heavy && s.Light != null) s.Def.attackMod = s.Light.attackMod;
+            if (shot != null) last = shot;
+            Mute(actor, shot != null && !armed && !fired || muted && shot != null && !armed);
+            if (shot == null || !shot.Heavy || !fired || !hotShot) return;
+            if (actor.thisAnimator.IsInTransition(0) || !actor.thisAnimator.GetCurrentClipName(0).Contains("crossbow")) return;
+            float t = actor.thisAnimator.GetCurrentStateNormalizedTime(0);
+            if (t >= SlowFrom && t < SlowTo) Slow(actor);
         }
 
         // Мортира стреляет бомбами, их взрыв ранит и самого стрелка: три сразу его убивают. Тяжёлый выстрел у неё прежний.
@@ -310,7 +346,7 @@ namespace StaffModCore
         static Text label;
         static string labelText;
 
-        static void UpdateCounter(Inventory inv)
+        static void UpdateCounter(Inventory inv, bool hot)
         {
             if (inv == null || !MainHUD.HasInstance || MainHUD.Instance.playerWidget == null)
             {
@@ -335,7 +371,8 @@ namespace StaffModCore
                 labelText = null;
             }
             int loaded = Loaded(inv);
-            string text = "Болты " + (loaded == 0 ? "<color=#FF5040>0</color>" : loaded.ToString()) + " / " + (Total(inv) - loaded);
+            string text = hot ? Heat.Text
+                : "Болты " + (loaded == 0 ? "<color=#FF5040>0</color>" : loaded.ToString()) + " / " + (Total(inv) - loaded);
             if (text == labelText) return;
             labelText = text;
             label.text = text;
