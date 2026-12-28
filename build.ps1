@@ -46,7 +46,7 @@ foreach ($mod in $Mods) {
 }
 
 # Архив для другого игрока: установщик, BepInEx и последние версии всех модов.
-$pack = Join-Path $dist 'NecroMods'
+$pack = Join-Path $dist 'Necropolis FRE'
 if (Test-Path -LiteralPath $pack) { Remove-Item -LiteralPath $pack -Recurse }
 New-Item -ItemType Directory -Force "$pack\update" | Out-Null
 foreach ($mod in 'NecroStaffs','NecroCrossbows','NecroStamina','NecroWorld') {
@@ -54,5 +54,5 @@ foreach ($mod in 'NecroStaffs','NecroCrossbows','NecroStamina','NecroWorld') {
 }
 Copy-Item -LiteralPath "$PSScriptRoot\bepinex" -Destination $pack -Recurse
 'install.ps1','install.cmd','uninstall.ps1','uninstall.cmd','README.txt' | ForEach-Object { Copy-Item "$PSScriptRoot\$_" $pack }
-Compress-Archive -Path $pack -DestinationPath (Join-Path $dist "NecroMods-$Version.zip") -Force
-Write-Host "Архив: dist\NecroMods-$Version.zip"
+Compress-Archive -Path $pack -DestinationPath (Join-Path $dist "Necropolis FRE $Version.zip") -Force
+Write-Host "Архив: dist\Necropolis FRE $Version.zip"

@@ -15,7 +15,7 @@ namespace NecroMods
     public class Updater : MonoBehaviour
     {
         const string PublicKey = "<RSAKeyValue><Modulus>z320AaVtNw/Hd8BKXbAjLplmrWOoQr6HHm9d3b8tBd5eRr5XOl8ncQBxied9QkpWtpG+n+aeNsV3McqmqtXQN2rAkQPfNCKCxRt87BCt6f1KhNhTjfAREP9daL/HtCwrGQiT5Go2wSz9Fo1bBIACpWKDVNHOhzkQpzNQdtv35d8LXd5VK57pZvBlfll78wWHSiE3nKt1e6bmmiiKR5TlbcndQNrzC+NmWnbP0qhwpxKe6sI1Tc1THALiCDGxMSW/bxPkt9oeNzmAK06k2rNoAzeStcN1nzbr2GhdbryXKcmB9F6asertEQAJtpwUyiPhqldGmXYollr1AJe4FGCSUQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
-        const string Url = "https://raw.githubusercontent.com/linygany1/necropolis-staff-mod/main/update/";
+        const string Url = "https://raw.githubusercontent.com/linygany1/Necropolis-FRE/main/update/";
         const float Timeout = 30f;
 
         string mod, title, file;
@@ -64,7 +64,7 @@ namespace NecroMods
             {
                 Replace(file, www.bytes);
                 Log("update downloaded: " + m.Version);
-                banner.Say(title + ": обновлён до " + m.Version + ". Заработает после перезапуска игры.", 10f);
+                banner.Say("Necropolis FRE (" + title + "): обновлён до " + m.Version + ". Заработает после перезапуска игры.", 10f);
             }
             catch (Exception e) { Debug.LogError("[" + mod + "] update not saved: " + e.Message); }
         }

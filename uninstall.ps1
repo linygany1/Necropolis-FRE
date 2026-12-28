@@ -27,6 +27,7 @@ if (-not $Game) { $Game = (Read-Host 'Игра не найдена. Вставь
 $managed = Join-Path $Game 'Necropolis_Data\Managed'
 $dll     = Join-Path $managed 'Assembly-CSharp.dll'
 if (-not (Test-Path -LiteralPath $dll)) { Write-Host "Это не папка Necropolis: $Game"; exit 1 }
+Write-Host "Necropolis FRE"
 Write-Host "Игра: $Game"
 
 # Файлы запущенной игры менять нельзя.
