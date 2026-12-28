@@ -9,22 +9,24 @@ using Necro.Data.Stats;
 using Necro.FX;
 using UnityEngine;
 
-namespace StaffModCore
+namespace NecroCrossbows
 {
     // Огнемёт (Flameburster): патроны бесконечные, но от выстрелов он раскаляется и на десятой единице взрывается.
     public static class Heat
     {
         public const string WeaponId = "Flameburster";
         public const int Max = 10;
+        public const int HeavyShot = 4;   // столько добавляет тяжёлый выстрел, обычный добавляет 1
         const float CoolTime = 1.5f;      // столько остывает одна единица, пока герой не стреляет
         const float OverheatTime = 15f;   // столько остывает взорвавшийся огнемёт
-        const float BlastRadius = 1.2f, BurnTime = 5f, BurnRate = 5f;
+        const float BlastRadius = 1.2f, BurnTime = 5f, BurnRate = 8f;
         const string BoltPrefab = "eq-weapon-crossbow-bolt_flameburster"; // у его снаряда берём вид взрыва
 
         // Этим эффектом игра нигде не пользуется, но его имя знают игры всех участников, поэтому поджог передаётся по сети.
         const string EffectId = "Wand_DoT_Low";
 
         static EffectDef burn;
+        static GameEffectActorMethod ignite;
         static int units;
         static float cooled, overheatEnd;
         static Actor owner;
@@ -62,8 +64,9 @@ namespace StaffModCore
             burn.affectedType = (EffectDef.AffectedType)0; // все, и сам стрелок
             burn.radius = BlastRadius;
             burn.worldMethod = Boom;
-            burn.actorMethod = GameEffectManager.CreateMethod_Buff(new StatModPair[] { new StatModPair(Stats.HealthRate, -BurnRate) },
+            ignite = GameEffectManager.CreateMethod_Buff(new StatModPair[] { new StatModPair(Stats.HealthRate, -BurnRate) },
                 BurnTime, false, new string[] { "fire" });
+            burn.actorMethod = Hit;
         }
 
         // weapon: огнемёт в руках или null; firing: идёт выстрел из него, в это время он не остывает.
@@ -93,7 +96,22 @@ namespace StaffModCore
             overheatEnd = Time.time + OverheatTime;
             GameEffectManager.ApplyEffects(new EffectDef[] { burn }, actor, weapon, action, null, actor.Position);
             CameraShakeEmitter.DoShake(actor.Position, 0.8f);
-            Debug.Log("[StaffMod] flameburster overheated");
+            Debug.Log("[NecroCrossbows] flameburster overheated");
+        }
+
+        static readonly MethodInfo Knockdown = typeof(Actor).GetMethod("NotifyWeaponKnockdown",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+        // Горят все, кто рядом, а с ног взрыв сбивает только игроков. В сети каждый роняет своего героя сам,
+        // движение остальным передаёт игра.
+        static void Hit(EffectContext context, Actor target)
+        {
+            ignite(context, target);
+            if (!target.IsAlive || !target.IsPlayer || target.IsRemotePlayer || target.IsKnockdown) return;
+            // Стрелок падает назад, остальные от взрыва.
+            Vector3 push = target == context.sourceActor ? -target.Body.transform.forward : target.Position - context.sourcePoint;
+            push.y = 0f;
+            Knockdown.Invoke(target, new object[] { push.normalized * 10f });
         }
 
         static FXBank blast;
@@ -111,10 +129,10 @@ namespace StaffModCore
                 FXBank source = bolt == null ? null : bolt.GetComponentInChildren<FXBank>(true);
                 FXPayload payload = source == null ? null : source.GetPayload("aoe");
                 if (bolt != null) UnityEngine.Object.Destroy(bolt);
-                if (payload == null) { Debug.LogError("[StaffMod] no blast effect"); return; }
+                if (payload == null) { Debug.LogError("[NecroCrossbows] no blast effect"); return; }
                 if (blast == null)
                 {
-                    GameObject host = new GameObject("StaffMod blast");
+                    GameObject host = new GameObject("NecroCrossbows blast");
                     UnityEngine.Object.DontDestroyOnLoad(host);
                     blast = host.AddComponent<FXBank>();
                     blast.payloadFX = new List<FXPayload> { payload };
@@ -202,7 +220,7 @@ namespace StaffModCore
         const uint MediaId = 862453856;       // Devar_Steam
         const uint PlayerBus = 1069431850;    // громкость звуков игрока
         const float From = 0.15f;             // тише этого нагрева не слышно
-        const float Loudest = 1.8f;
+        const float Loudest = 1.3f;
 
         static GameObject emitter;
         static uint playing;
@@ -214,7 +232,7 @@ namespace StaffModCore
             if (failed) return;
             if (emitter == null)
             {
-                emitter = new GameObject("StaffMod sizzle");
+                emitter = new GameObject("NecroCrossbows sizzle");
                 UnityEngine.Object.DontDestroyOnLoad(emitter);
                 emitter.AddComponent<AkGameObj>();
             }
@@ -224,9 +242,9 @@ namespace StaffModCore
             playing = AkSoundEngine.PostEvent(EventId, emitter);
             if (playing != 0) return;
             try { Load(); }
-            catch (Exception e) { failed = true; Debug.LogError("[StaffMod] sizzle: " + e); return; }
+            catch (Exception e) { failed = true; Debug.LogError("[NecroCrossbows] sizzle: " + e); return; }
             playing = AkSoundEngine.PostEvent(EventId, emitter);
-            if (playing == 0) { failed = true; Debug.LogError("[StaffMod] sizzle sound failed"); }
+            if (playing == 0) { failed = true; Debug.LogError("[NecroCrossbows] sizzle sound failed"); }
         }
 
         static void Stop()
@@ -263,7 +281,7 @@ namespace StaffModCore
             IntPtr aligned = new IntPtr((raw.ToInt64() + 15) & ~15L);
             Marshal.Copy(bank, 0, aligned, bank.Length);
             uint id;
-            Debug.Log("[StaffMod] sizzle bank: " + AkSoundEngine.LoadBank(aligned, (uint)bank.Length, out id));
+            Debug.Log("[NecroCrossbows] sizzle bank: " + AkSoundEngine.LoadBank(aligned, (uint)bank.Length, out id));
         }
 
         // Остальные настройки звука, как у самого Devar_Steam: всё по умолчанию.

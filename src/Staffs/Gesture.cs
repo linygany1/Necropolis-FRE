@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Necro;
 using UnityEngine;
 
-namespace StaffModCore
+namespace NecroStaffs
 {
     // Свой жест без файлов анимации: после обычной анимации мод сам ставит руки, спину и посох.
     // Поднять посох, задержать, ударить нижним концом о землю.
@@ -126,7 +126,7 @@ namespace StaffModCore
             {
                 if (!struck) actor._OnClearAnimLock(); // если сбили, блокировкой дальше управляет сама игра
                 actor = null;
-                Debug.Log("[StaffMod] gesture interrupted");
+                Debug.Log("[NecroStaffs] gesture interrupted");
                 return false;
             }
             float t = Time.time - started;

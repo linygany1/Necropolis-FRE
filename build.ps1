@@ -1,7 +1,9 @@
-﻿# Собирает версию, подписывает её и кладёт в update\ и dist\. Ничего не публикует.
+﻿# Собирает моды, подписывает их и кладёт в update\ и dist\. Ничего не публикует.
+# Пример: build.ps1 -Version 2.0.1 -Mods NecroCrossbows -Game 'D:\...\Necropolis'
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d{1,5}\.\d{1,5}\.\d{1,5}$')][string]$Version,
     [Parameter(Mandatory)][string]$Game,
+    [ValidateSet('NecroStaffs','NecroCrossbows','NecroStamina')][string[]]$Mods = @('NecroStaffs','NecroCrossbows','NecroStamina'),
     [string]$Key,
     [string]$Out
 )
@@ -10,27 +12,47 @@ if (-not $Out) { $Out = $PSScriptRoot }
 if (-not $Key) { $Key = Join-Path $PSScriptRoot '..\StaffMod-key\private-key.xml' }
 $m = Join-Path $Game 'Necropolis_Data\Managed'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$refs = 'mscorlib','System','System.Core','UnityEngine','UnityEngine.UI','Assembly-CSharp','Assembly-CSharp-firstpass','HBSNet' | ForEach-Object { "/r:$m\$_.dll" }
-$common = '/noconfig','/nologo','/nostdlib','/target:library','/optimize','/codepage:65001','/langversion:5'
-$update = Join-Path $Out 'update'; $dist = Join-Path $Out "dist\NecroStaffMod"
-$ver = Join-Path $dist "StaffMod\$Version"
-if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse }
-New-Item -ItemType Directory -Force $update, $ver | Out-Null
+$refs = @('mscorlib','System','System.Core','UnityEngine','UnityEngine.UI','Assembly-CSharp','Assembly-CSharp-firstpass','HBSNet' | ForEach-Object { "/r:$m\$_.dll" })
+$update = Join-Path $Out 'update'; $dist = Join-Path $Out 'dist'; $temp = Join-Path $dist 'obj'
+New-Item -ItemType Directory -Force $temp | Out-Null
 
-& $csc @common @refs "/out:$dist\NecroStaffMod.dll" "$PSScriptRoot\src\Loader.cs"; if ($LASTEXITCODE) { exit 1 }
-& $csc @common @refs "/out:$ver\core.dll" "$PSScriptRoot\src\Core.cs" "$PSScriptRoot\src\Gesture.cs" "$PSScriptRoot\src\Growth.cs" "$PSScriptRoot\src\Crossbow.cs" "$PSScriptRoot\src\Heat.cs"; if ($LASTEXITCODE) { exit 1 }
+# Библиотеки BepInEx берём из того же архива, который ставит установщик.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead((Get-ChildItem -LiteralPath "$PSScriptRoot\bepinex" -Filter 'BepInEx_win_x86_*.zip')[0].FullName)
+foreach ($name in 'BepInEx.dll', '0Harmony.dll') {
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry("BepInEx/core/$name"), "$temp\$name", $true)
+    $refs += "/r:$temp\$name"
+}
+$zip.Dispose()
 
-$hash = (Get-FileHash -LiteralPath "$ver\core.dll" -Algorithm SHA256).Hash.ToLower()
 $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
 $rsa.PersistKeyInCsp = $false
 $rsa.FromXmlString([IO.File]::ReadAllText($Key))
-$sig = [Convert]::ToBase64String($rsa.SignData([Text.Encoding]::UTF8.GetBytes("NecroStaffMod|$Version|$hash"), 'SHA1'))
-[IO.File]::WriteAllText("$ver\manifest.txt", "$Version`n$hash`n$sig`n")
+foreach ($mod in $Mods) {
+    $dir = Join-Path $update $mod
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $info = "$temp\BuildInfo.cs"
+    [IO.File]::WriteAllText($info, "namespace $mod { static class BuildInfo { public const string Version = `"$Version`"; } }")
+    $src = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src\Common", "$PSScriptRoot\src\$($mod.Substring(5))" -Filter *.cs | ForEach-Object { $_.FullName })
+    & $csc /noconfig /nologo /nostdlib /target:library /optimize /codepage:65001 /langversion:5 @refs "/out:$temp\$mod.dll" $info @src
+    if ($LASTEXITCODE) { exit 1 }
 
-Copy-Item "$ver\core.dll" "$update\core-$Version.dll" -Force
-Copy-Item "$ver\manifest.txt" "$update\manifest.txt" -Force
-# Чтобы мод ставился и из архива, скачанного кнопкой Code на GitHub.
-Copy-Item "$dist\NecroStaffMod.dll" "$Out\NecroStaffMod.dll" -Force
-'Mono.Cecil.dll','install.ps1','install.cmd','uninstall.ps1','uninstall.cmd','README.txt' | ForEach-Object { Copy-Item "$PSScriptRoot\$_" $dist }
-Compress-Archive -Path $dist -DestinationPath (Join-Path $Out "dist\NecroStaffMod-$Version.zip") -Force
-Write-Host "Собрано: $Version"
+    $hash = (Get-FileHash -LiteralPath "$temp\$mod.dll" -Algorithm SHA256).Hash.ToLower()
+    $sig = [Convert]::ToBase64String($rsa.SignData([Text.Encoding]::UTF8.GetBytes("$mod|$Version|$hash"), 'SHA1'))
+    Get-ChildItem -LiteralPath $dir -Filter "$mod-*.dll" | Where-Object { $_.Name -ne "$mod-$Version.dll" } | Remove-Item
+    Copy-Item "$temp\$mod.dll" "$dir\$mod-$Version.dll" -Force
+    [IO.File]::WriteAllText("$dir\manifest.txt", "$Version`n$hash`n$sig`n")
+    Write-Host "Собрано: $mod $Version"
+}
+
+# Архив для другого игрока: установщик, BepInEx и последние версии всех модов.
+$pack = Join-Path $dist 'NecroMods'
+if (Test-Path -LiteralPath $pack) { Remove-Item -LiteralPath $pack -Recurse }
+New-Item -ItemType Directory -Force "$pack\update" | Out-Null
+foreach ($mod in 'NecroStaffs','NecroCrossbows','NecroStamina') {
+    if (Test-Path -LiteralPath "$update\$mod") { Copy-Item -LiteralPath "$update\$mod" -Destination "$pack\update" -Recurse }
+}
+Copy-Item -LiteralPath "$PSScriptRoot\bepinex" -Destination $pack -Recurse
+'install.ps1','install.cmd','uninstall.ps1','uninstall.cmd','README.txt' | ForEach-Object { Copy-Item "$PSScriptRoot\$_" $pack }
+Compress-Archive -Path $pack -DestinationPath (Join-Path $dist "NecroMods-$Version.zip") -Force
+Write-Host "Архив: dist\NecroMods-$Version.zip"

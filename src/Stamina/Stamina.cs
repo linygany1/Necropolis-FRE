@@ -7,7 +7,7 @@ using Necro.Data.Stats;
 using Necro.Signaling;
 using UnityEngine;
 
-namespace StaffModCore
+namespace NecroStamina
 {
     // Улучшение у статуи поднимает не только здоровье (в игре это защита), но и запас сил.
     // К четырём улучшениям игры добавлены ещё два: они дают только запас сил.
@@ -30,7 +30,7 @@ namespace StaffModCore
         {
             FieldInfo mapper = typeof(StatDef).GetField("mapper", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             ItemDef upgrade = data.Items.Get(Upgrade);
-            if (mapper == null || upgrade == null) { Debug.LogError("[StaffMod] stamina growth: not supported"); return; }
+            if (mapper == null || upgrade == null) { Debug.LogError("[NecroStamina] stamina growth: not supported"); return; }
             mapper.SetValue(Stats.Exhaustion, new StatDef.ValueMapper(LimitExhaustion));
             if (upgrade.passiveMods == null) upgrade.passiveMods = new StatCollection();
             upgrade.passiveMods.SetValue(Stats.StaminaMax, PerLevel);
@@ -40,7 +40,7 @@ namespace StaffModCore
             gameMultiplier = Actor.RestorationMultiplier;
             Actor.RestorationCap = gameCap + ExtraLevels;
             isReady = true;
-            Debug.Log("[StaffMod] stamina growth +" + PerLevel + "/+" + PerExtraLevel + ", upgrades " + Actor.RestorationCap);
+            Debug.Log("[NecroStamina] stamina growth +" + PerLevel + "/+" + PerExtraLevel + ", upgrades " + Actor.RestorationCap);
         }
 
         static bool isReady;

@@ -2,16 +2,11 @@ using System;
 using System.Collections.Generic;
 using HBS;
 using Necro;
+using NecroMods;
 using UnityEngine;
 
-namespace StaffModCore
+namespace NecroStaffs
 {
-    // Вызывается загрузчиком (Loader.cs) после проверки подписи.
-    public static class Entry
-    {
-        public static void Start(GameObject host) { host.AddComponent<StaffPowers>(); }
-    }
-
     public class Power
     {
         public string Title;
@@ -30,7 +25,7 @@ namespace StaffModCore
 
     public class StaffPowers : MonoBehaviour
     {
-        const KeyCode Key = KeyCode.T;
+        public static KeyCode Key = KeyCode.T, TestKey = KeyCode.F8; // меняются в настройках
         const string MoveSetName = "ms-weapon-staff";
         const ActionDef.IntentType CastIntent = ActionDef.IntentType.I1H; // заряженный удар посохом о землю
 
@@ -51,35 +46,29 @@ namespace StaffModCore
 
         readonly Dictionary<string, ActionDef> casts = new Dictionary<string, ActionDef>();
         bool isChecked;
-        string message;
-        float messageUntil;
+        Banner banner;
         Transform beamOrigin;
         readonly Cooldowns cooldowns = new Cooldowns();
         readonly StaffGlow glow = new StaffGlow();
         readonly BeamTint tint = new BeamTint();
         float pressedUntil;
 
+        void Awake() { banner = Banner.Create(gameObject, 0.78f); }
+
         void Update()
         {
             try { Tick(); }
-            catch (Exception e) { Debug.LogError("[StaffMod] " + e); }
+            catch (Exception e) { Debug.LogError("[NecroStaffs] " + e); }
         }
 
         void Tick()
         {
             if (!isChecked)
             {
-                DataManager data = LazySingletonBehavior<DataManager>.Instance;
-                if (data == null || !data.IsReady) return;
+                if (Game.Data == null) return;
                 isChecked = true;
                 SelfCheck();
-                try { StaminaGrowth.Apply(data); }
-                catch (Exception e) { Debug.LogError("[StaffMod] stamina growth: " + e); }
-                Crossbow.Say = Say;
-                try { Crossbow.Apply(data); }
-                catch (Exception e) { Debug.LogError("[StaffMod] crossbow: " + e); }
             }
-            UpdateCrossbow();
             UpdateSlam();
             CatchBeam();
             tint.Update();
@@ -89,32 +78,17 @@ namespace StaffModCore
             if (Input.GetKeyDown(TestKey)) DropStaffs();
         }
 
-        // Роняет рядом с героем все посохи со способностями и все арбалеты.
-        const KeyCode TestKey = KeyCode.F8;
-        static readonly string[] TestCrossbows = { "MagicCrossbow", "FireMagicCrossbow", "IceMagicCrossbow", "PoisonMagicCrossbow",
-            "ArcaneMagicCrossbow", "SporeMagicCrossbow", "GhostMagicCrossbow", "GrineMagicCrossbow", "Flameburster", "Mortar" };
-
+        // Роняет под ноги герою все посохи со способностями.
         void DropStaffs()
         {
             if (!ThirdPersonCameraControl.HasInstance) return;
             Actor actor = ThirdPersonCameraControl.Instance.CharacterActor;
             if (actor == null || !actor.IsAlive) return;
-            DataManager data = LazySingletonBehavior<DataManager>.Instance;
             foreach (string id in Powers.Keys)
                 ItemDrop.DeferItemDrop(actor.Position, actor.transform.rotation,
-                    data.Items.Get(id).CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
-            // Арбалеты кругом, чтобы было удобно брать нужный. Где мешает стена или обрыв, там под ноги.
-            for (int i = 0; i < TestCrossbows.Length; i++)
-            {
-                Vector3 side = Quaternion.Euler(0f, 360f * i / TestCrossbows.Length, 0f) * Vector3.forward * 1.8f;
-                Vector3 chest = actor.Position + Vector3.up;
-                int world = 1 << LayerMask.NameToLayer("World");
-                bool free = !Physics.Raycast(chest, side, side.magnitude, world) && Physics.Raycast(chest + side, Vector3.down, 1.8f, world);
-                ItemDrop.DeferItemDrop(actor.Position + (free ? side : Vector3.zero), actor.transform.rotation,
-                    data.Items.Get(TestCrossbows[i]).CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
-            }
-            Say("Посохи под ногами, арбалеты вокруг");
-            Debug.Log("[StaffMod] test staffs dropped");
+                    Game.Data.Items.Get(id).CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
+            Say("Посохи под ногами");
+            Debug.Log("[NecroStaffs] test staffs dropped");
         }
 
         // Кристалл посоха гаснет после применения, понемногу разгорается и вспыхивает, когда способность готова.
@@ -197,7 +171,7 @@ namespace StaffModCore
             if (!slam.Begin(actor, weapon, power.IsBeam ? BeamTime : 0.25f)) { Say(power.Title + ": персонаж не поддерживается"); return; }
             slamCast = cast; slamWeapon = weapon; slamActor = actor; slamTarget = actor.TargetActor;
             if (cam != null && !power.OnSelf) cam.ApplyAimAssist(actor.transform.forward, weapon); // повернуться к врагу
-            Debug.Log("[StaffMod] cast " + staff + " by " + actor.ActorDef.id);
+            Debug.Log("[NecroStaffs] cast " + staff + " by " + actor.ActorDef.id);
         }
 
         const float BeamTime = 0.45f; // сколько горит луч
@@ -206,21 +180,12 @@ namespace StaffModCore
         WeaponBody slamWeapon;
         Actor slamActor, slamTarget;
 
-        void UpdateCrossbow()
-        {
-            try { Crossbow.Update(); }
-            catch (Exception e) { Debug.LogError("[StaffMod] crossbow: " + e); }
-        }
-
         void LateUpdate()
         {
-            UpdateCrossbow();
             try { slam.Pose(); }
-            catch (Exception e) { Debug.LogError("[StaffMod] gesture: " + e); }
+            catch (Exception e) { Debug.LogError("[NecroStaffs] gesture: " + e); }
             try { UpdateBeam(); }
-            catch (Exception e) { Debug.LogError("[StaffMod] beam: " + e); StopBeam(); }
-            try { StaminaGrowth.Update(); }
-            catch (Exception e) { Debug.LogError("[StaffMod] stamina growth: " + e); }
+            catch (Exception e) { Debug.LogError("[NecroStaffs] beam: " + e); StopBeam(); }
         }
 
         void UpdateSlam()
@@ -237,7 +202,7 @@ namespace StaffModCore
             else if (power.IsBeam) StartBeam(power);
             else GameEffectManager.ApplyEffects(slamCast.triggerEffects, slamActor, slamWeapon, slamCast, null, slamActor.Position);
             cooldowns.Start(power);
-            Debug.Log("[StaffMod] done: " + staff);
+            Debug.Log("[NecroStaffs] done: " + staff);
         }
 
         static readonly System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -258,7 +223,7 @@ namespace StaffModCore
             StopBeam();
             if (beamOrigin == null)
             {
-                beamOrigin = new GameObject("StaffMod beam").transform;
+                beamOrigin = new GameObject("NecroStaffs beam").transform;
                 DontDestroyOnLoad(beamOrigin.gameObject);
             }
             beamOrigin.position = slam.Crystal;
@@ -276,7 +241,7 @@ namespace StaffModCore
             if (Time.time >= beamEnd || !slam.Active || slamActor == null || slamWeapon == null)
             {
                 beamPower = null;
-                Debug.LogError("[StaffMod] no beam");
+                Debug.LogError("[NecroStaffs] no beam");
                 return;
             }
             Laser found = FindLaser(slamWeapon);
@@ -291,7 +256,7 @@ namespace StaffModCore
             beamEnd = Time.time + BeamTime;
             if (beamPower.Knockdown) tint.Apply(beam);
             beamPower = null;
-            Debug.Log("[StaffMod] beam started: " + slamWeapon.ItemDef.id);
+            Debug.Log("[NecroStaffs] beam started: " + slamWeapon.ItemDef.id);
         }
 
         // Игра гасит луч, как только герой не "атакует". Обычной атаки в жесте нет,
@@ -366,7 +331,7 @@ namespace StaffModCore
             ActionDef cast;
             if (casts.TryGetValue(key, out cast)) return cast;
 
-            DataManager data = LazySingletonBehavior<DataManager>.Instance;
+            DataManager data = Game.Data;
             ActionDef source = FindAction(data, group, MoveSetName, CastIntent);
             if (source != null)
             {
@@ -375,7 +340,7 @@ namespace StaffModCore
                 {
                     EffectDef e;
                     if (data.Effects.TryGet(id, out e) && e != null) effects.Add(e);
-                    else Debug.LogError("[StaffMod] effect not found: " + id);
+                    else Debug.LogError("[NecroStaffs] effect not found: " + id);
                 }
                 cast = Copy(source);
                 cast.triggerEffects = effects.ToArray();
@@ -417,7 +382,7 @@ namespace StaffModCore
                 foreach (KeyValuePair<string, Power> p in Powers)
                 {
                     ActionDef c = GetCast(group, p.Key, p.Value);
-                    Debug.Log("[StaffMod] check " + group + "/" + p.Key + ": " + (c == null ? "NO ACTION"
+                    Debug.Log("[NecroStaffs] check " + group + "/" + p.Key + ": " + (c == null ? "NO ACTION"
                         : c.id + " anim=" + c.animControlCode.animTrigger + "/" + c.animControlCode.animIndex + " effects=" + c.triggerEffects.Length + "/" + p.Value.Effects.Length));
                 }
         }
@@ -428,24 +393,7 @@ namespace StaffModCore
             return (sec / 60) + ":" + (sec % 60).ToString("00");
         }
 
-        void Say(string text)
-        {
-            message = text;
-            messageUntil = Time.realtimeSinceStartup + 1.5f;
-        }
-
-        void OnGUI()
-        {
-            if (message == null || Time.realtimeSinceStartup > messageUntil) return;
-            GUIStyle style = new GUIStyle(GUI.skin.label);
-            style.alignment = TextAnchor.MiddleCenter;
-            style.fontSize = Mathf.Max(16, Screen.height / 45);
-            Rect r = new Rect(0, Screen.height * 0.78f, Screen.width, style.fontSize * 2f);
-            style.normal.textColor = Color.black;
-            GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), message, style);
-            style.normal.textColor = Color.white;
-            GUI.Label(r, message, style);
-        }
+        void Say(string text) { banner.Say(text); }
     }
 
     // Общие для всех посохов одного вида: смена оружия перезарядку не обнуляет.
@@ -522,6 +470,7 @@ namespace StaffModCore
 
         // Самый большой радиус света у остальных посохов игры 5, у светильника вдвое больше.
         const float LampRange = 10f;
+        const float LampPower = 1.5f; // горящий светильник освещает всё вокруг в полтора раза сильнее; кристалла это не касается
         // Светильник выглядит как синий посох: те же цвет и яркость кристалла, тот же цвет света.
         // У синего свечение (0.412, 2.976, 2.976, 3), но материал светильника при тех же числах заметно ярче, отсюда 0.42.
         static readonly Color LampColor = new Color(0.412f, 2.976f, 2.976f, 3f) * 0.42f;
@@ -588,7 +537,7 @@ namespace StaffModCore
             {
                 if (lights[i] == null) continue;
                 bool small = ranges[i] <= 2f; // маленький свет у самого кристалла светильником не усиливаем
-                LightIntensity.SetValue(lights[i], intensities[i] * (k + (ghost ? 0.3f * blink : 0f)));
+                LightIntensity.SetValue(lights[i], intensities[i] * (k + (ghost ? 0.3f * blink : 0f)) * (small ? 1f : Mathf.Lerp(1f, LampPower, lamp)));
                 LightColor.SetValue(lights[i], lantern ? LampLightColor : lightColors[i]);
                 if (lamp != lampNow && !small)
                 {
@@ -680,11 +629,11 @@ namespace StaffModCore
             if ((int)context.hitResult == 2 && !blocking) return; // увернулся
             // Immovable в игре стоит у боссов и рыцарей: у них нет падения.
             if (target.IsKnockdown || target.HasTrait(Stats.Immovable)) return;
-            if (!falls) { Debug.Log("[StaffMod] resisted " + target.ActorDef.id + " chance=" + chance); return; }
+            if (!falls) { Debug.Log("[NecroStaffs] resisted " + target.ActorDef.id + " chance=" + chance); return; }
             Vector3 push = target.Position - source.Position;
             push.y = 0f;
             Knockdown.Invoke(target, new object[] { push.normalized * 10f });
-            Debug.Log("[StaffMod] knockdown " + target.ActorDef.id);
+            Debug.Log("[NecroStaffs] knockdown " + target.ActorDef.id);
         }
     }
 }

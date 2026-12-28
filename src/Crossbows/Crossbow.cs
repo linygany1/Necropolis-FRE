@@ -9,9 +9,9 @@ using Necro.UI;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace StaffModCore
+namespace NecroCrossbows
 {
-    // Запас болтов: 40 на героя, из них 10 в арбалете. Общий для всех арбалетов, хранится в сохранении игры.
+    // Запас болтов: 60 на героя, из них 9 в арбалете. Общий для всех арбалетов, хранится в сохранении игры.
     // У мортиры свой запас: 35 бомб, перезарядка после каждой, тяжёлого выстрела нет.
     // Огнемёт болтов не тратит, у него нагрев (Heat.cs).
     // Мушкетон (Blunderbuss) и Gauntlet мод не трогает: у них другой набор движений.
@@ -27,6 +27,7 @@ namespace StaffModCore
         const float SlowTo = 0.8f;
         const int FanBolts = 3;         // тяжёлый выстрел: столько болтов веером
         const float FanAngle = 10f;     // градусов между соседними болтами
+        const float FanDamage = 0.75f;  // урон каждого болта в веере
 
         class Ammo
         {
@@ -40,7 +41,7 @@ namespace StaffModCore
         // В сохранении нет места для «ноль болтов», поэтому хранится число на единицу больше.
         // Нет записи: герой новый или из старого сохранения, запас полный.
         static readonly Ammo Bolts = new Ammo { Name = "Болты", TotalKey = "StaffMod_Bolts", LoadedKey = "StaffMod_BoltsLoaded",
-            Max = 40, Magazine = 10, Price = 10, BuyKey = InputControlType.Action3 };
+            Max = 60, Magazine = 9, Price = 10, BuyKey = InputControlType.Action3 };
         static readonly Ammo Bombs = new Ammo { Name = "Бомбы", TotalKey = "StaffMod_Bombs", LoadedKey = "StaffMod_BombsLoaded",
             Max = 35, Magazine = 1, Price = 20, BuyKey = InputControlType.Action4 };
         static readonly Ammo[] AllAmmo = { Bolts, Bombs };
@@ -95,7 +96,7 @@ namespace StaffModCore
                 foreach (Shot light in shots)
                     if (heavy.Heavy && !light.Heavy && light.Def.group == heavy.Def.group) heavy.Light = light.Def;
             Heat.Apply(data);
-            Debug.Log("[StaffMod] crossbow ammo " + Bolts.Magazine + "/" + Bolts.Max + ", bombs " + Bombs.Max + ", shots " + shots.Count);
+            Debug.Log("[NecroCrossbows] crossbow ammo " + Bolts.Magazine + "/" + Bolts.Max + ", bombs " + Bombs.Max + ", shots " + shots.Count);
         }
 
         public static int Total(Inventory inv) { return Total(inv, ammo); }
@@ -150,6 +151,7 @@ namespace StaffModCore
             {
                 int loaded = Loaded(inv);
                 int spent = Mathf.Min(shot != null && shot.Heavy && !mortar ? FanBolts : 1, loaded);
+                fanned = spent > 1;
                 if (spent > 1) Fan(actor, weapon, shot.Def, spent);
                 loaded -= spent;
                 int left = Mathf.Max(0, Total(inv) - spent);
@@ -185,8 +187,9 @@ namespace StaffModCore
                 if (armed)
                 {
                     int count = shot != null && shot.Heavy ? FanBolts : 1;
+                    fanned = count > 1;
                     if (count > 1) Fan(actor, weapon, shot.Def, count);
-                    Heat.Add(count, actor, weapon, shot != null ? shot.Def : null);
+                    Heat.Add(count > 1 ? Heat.HeavyShot : 1, actor, weapon, shot != null ? shot.Def : null);
                 }
                 else Say("Огнемёт перегрет: остынет через " + Mathf.CeilToInt(Heat.Left) + " с");
             }
@@ -233,6 +236,19 @@ namespace StaffModCore
                 s.Def.staminaCostAdj = value ? s.Stamina : -1f;
                 s.Def.exhaustion = value ? s.Exhaustion : 0f;
             }
+        }
+
+        static bool fanned = true; // последний тяжёлый выстрел был веером, а не одним последним болтом
+
+        // Стоит перед игровым Actor.ApplyHitDamage. Движения героев у врагов не встречаются, поэтому их урон прежний.
+        public static void ScaleDamage(EffectContext context, ref float damageScale)
+        {
+            if (context == null || context.sourceAction == null) return;
+            Shot shot = Find(context.sourceAction);
+            if (shot == null || !shot.Heavy) return;
+            Actor own = ThirdPersonCameraControl.HasInstance ? ThirdPersonCameraControl.Instance.CharacterActor : null;
+            if (context.sourceActor == own && !fanned) return;
+            damageScale *= FanDamage;
         }
 
         // Обычный выстрел уже выпустил один болт, добавляем остальные и разводим их в стороны.
@@ -386,7 +402,7 @@ namespace StaffModCore
                 Text source = ItemName.GetValue(MainHUD.Instance.playerWidget) as Text;
                 if (source == null) return;
                 label = UnityEngine.Object.Instantiate(source);
-                label.name = "StaffMod bolts";
+                label.name = "NecroCrossbows bolts";
                 label.transform.SetParent(source.transform.parent, false);
                 foreach (LocalizedText l in label.GetComponentsInChildren<LocalizedText>(true)) UnityEngine.Object.Destroy(l);
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -452,7 +468,7 @@ namespace StaffModCore
                 inv.RemoveCurrency(Currency, price);
                 int total = Total(inv, a) + count;
                 Write(inv, a, total, Mathf.Min(a.Magazine, total));
-                Debug.Log("[StaffMod] " + a.TotalKey + " bought " + count + " for " + price);
+                Debug.Log("[NecroCrossbows] " + a.TotalKey + " bought " + count + " for " + price);
                 AudioBankManager.Instance.audioUISelect.PostEvent();
                 ItemMenuController.Instance.RefreshActiveMenu();
             }
@@ -504,7 +520,7 @@ namespace StaffModCore
             if (!loaded) Load();
             if (AkSoundEngine.PostEvent(id, actor.Body.gameObject) != 0) return;
             Load(); // игра могла выгрузить банки
-            if (AkSoundEngine.PostEvent(id, actor.Body.gameObject) == 0) Debug.Log("[StaffMod] reload sound failed");
+            if (AkSoundEngine.PostEvent(id, actor.Body.gameObject) == 0) Debug.Log("[NecroCrossbows] reload sound failed");
         }
 
         static void Load()
@@ -516,7 +532,7 @@ namespace StaffModCore
             IntPtr aligned = new IntPtr((raw.ToInt64() + 15) & ~15L);
             Marshal.Copy(bank, 0, aligned, bank.Length);
             uint id;
-            Debug.Log("[StaffMod] reload sound bank: " + AkSoundEngine.LoadBank(aligned, (uint)bank.Length, out id));
+            Debug.Log("[NecroCrossbows] reload sound bank: " + AkSoundEngine.LoadBank(aligned, (uint)bank.Length, out id));
         }
 
         static byte[] Build()

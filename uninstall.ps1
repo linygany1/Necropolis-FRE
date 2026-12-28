@@ -26,7 +26,6 @@ if (-not $Game) { $Game = Find-Game }
 if (-not $Game) { $Game = (Read-Host 'Игра не найдена. Вставь путь к папке Necropolis').Trim('" ') }
 $managed = Join-Path $Game 'Necropolis_Data\Managed'
 $dll     = Join-Path $managed 'Assembly-CSharp.dll'
-$backup  = Join-Path $managed 'Assembly-CSharp.dll.staffmod-backup'
 if (-not (Test-Path -LiteralPath $dll)) { Write-Host "Это не папка Necropolis: $Game"; exit 1 }
 Write-Host "Игра: $Game"
 
@@ -36,27 +35,49 @@ if (Get-Process Necropolis -ErrorAction SilentlyContinue | Where-Object { $_.Pat
     Write-Host 'Игра запущена. Закрой её, подожди несколько секунд и повтори.'; exit 2
 }
 
-# Загрузка из памяти: Windows не даёт загрузить скачанный из интернета файл напрямую.
-[void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'Mono.Cecil.dll')))
-$params = New-Object Mono.Cecil.ReaderParameters
-$params.InMemory = $true
-$resolver = New-Object Mono.Cecil.DefaultAssemblyResolver
-$resolver.AddSearchDirectory($managed)
-$params.AssemblyResolver = $resolver
-$module = [Mono.Cecil.ModuleDefinition]::ReadModule($dll, $params)
-$installed = [bool]($module.AssemblyReferences | Where-Object { $_.Name -eq 'NecroStaffMod' })
-
-if ($installed) {
-    if (-not (Test-Path -LiteralPath $backup)) {
-        Write-Host 'Нет резервной копии. Проверь файлы игры в Steam, это вернёт оригинал.'; exit 1
+# Прежний мод (до версии 2.0) был вписан прямо в Assembly-CSharp.dll.
+function Remove-OldMod {
+    $backup = "$dll.staffmod-backup"
+    $isPatched = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($dll)).Contains('NecroStaffMod')
+    if ($isPatched) {
+        if (-not (Test-Path -LiteralPath $backup)) {
+            Write-Host 'Стоит старый мод, а копии исходного файла нет. Проверь файлы игры в Steam, это вернёт оригинал, и повтори.'; exit 1
+        }
+        Move-Item -LiteralPath $backup -Destination $dll -Force
+        Write-Host 'Старый мод удалён.'
+    } elseif (Test-Path -LiteralPath $backup) {
+        # Steam уже вернул свой файл: старую копию поверх него не кладём.
+        Remove-Item -LiteralPath $backup
     }
-    Move-Item -LiteralPath $backup -Destination $dll -Force
-} elseif (Test-Path -LiteralPath $backup) {
-    # Steam уже вернул свой файл: старую копию поверх него не кладём.
-    Remove-Item -LiteralPath $backup
+    foreach ($f in 'NecroStaffMod.dll', 'StaffMod') {
+        $p = Join-Path $managed $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse }
+    }
 }
-$mod = Join-Path $managed 'NecroStaffMod.dll'
-if (Test-Path -LiteralPath $mod) { Remove-Item -LiteralPath $mod }
-$data = Join-Path $managed 'StaffMod'
-if (Test-Path -LiteralPath $data) { Remove-Item -LiteralPath $data -Recurse }
-Write-Host 'Готово: мод удалён, игра в исходном виде.'
+
+$bep     = Join-Path $Game 'BepInEx'
+$plugins = Join-Path $bep 'plugins'
+$marker  = Join-Path $bep 'installed-by-necro-mods.txt'
+$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил' }
+
+Remove-OldMod
+foreach ($n in $names.Keys) {
+    foreach ($f in "$n.dll", "$n.dll.old", "$n.dll.new") {
+        $p = Join-Path $plugins $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p }
+    }
+}
+
+# BepInEx убираем, только если его поставил наш установщик и им больше никто не пользуется.
+$others = @('plugins', 'patchers' | ForEach-Object { Join-Path $bep $_ } | Where-Object { Test-Path -LiteralPath $_ } |
+    ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File })
+if ((Test-Path -LiteralPath $marker) -and $others.Count -eq 0) {
+    Remove-Item -LiteralPath $bep -Recurse
+    foreach ($f in 'winhttp.dll', 'doorstop_config.ini', '.doorstop_version', 'changelog.txt') {
+        $p = Join-Path $Game $f
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p }
+    }
+    Write-Host 'Готово: моды и BepInEx удалены, игра в исходном виде.'
+} else {
+    Write-Host 'Готово: моды удалены. BepInEx оставлен.'
+}
