@@ -89,8 +89,10 @@ namespace StaffModCore
             if (Input.GetKeyDown(TestKey)) DropStaffs();
         }
 
-        // Роняет под ноги герою все посохи со способностями и арбалет.
+        // Роняет рядом с героем все посохи со способностями и все арбалеты.
         const KeyCode TestKey = KeyCode.F8;
+        static readonly string[] TestCrossbows = { "MagicCrossbow", "FireMagicCrossbow", "IceMagicCrossbow", "PoisonMagicCrossbow",
+            "ArcaneMagicCrossbow", "SporeMagicCrossbow", "GhostMagicCrossbow", "GrineMagicCrossbow", "Flameburster", "Mortar" };
 
         void DropStaffs()
         {
@@ -101,9 +103,17 @@ namespace StaffModCore
             foreach (string id in Powers.Keys)
                 ItemDrop.DeferItemDrop(actor.Position, actor.transform.rotation,
                     data.Items.Get(id).CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
-            ItemDrop.DeferItemDrop(actor.Position, actor.transform.rotation,
-                data.Items.Get("MagicCrossbow").CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
-            Say("Посохи и арбалет под ногами");
+            // Арбалеты кругом, чтобы было удобно брать нужный. Где мешает стена или обрыв, там под ноги.
+            for (int i = 0; i < TestCrossbows.Length; i++)
+            {
+                Vector3 side = Quaternion.Euler(0f, 360f * i / TestCrossbows.Length, 0f) * Vector3.forward * 1.8f;
+                Vector3 chest = actor.Position + Vector3.up;
+                int world = 1 << LayerMask.NameToLayer("World");
+                bool free = !Physics.Raycast(chest, side, side.magnitude, world) && Physics.Raycast(chest + side, Vector3.down, 1.8f, world);
+                ItemDrop.DeferItemDrop(actor.Position + (free ? side : Vector3.zero), actor.transform.rotation,
+                    data.Items.Get(TestCrossbows[i]).CreateItem(), (ItemDrop.ItemDropType)3, false, true, null);
+            }
+            Say("Посохи под ногами, арбалеты вокруг");
             Debug.Log("[StaffMod] test staffs dropped");
         }
 
@@ -513,10 +523,11 @@ namespace StaffModCore
         const float LampRange = 10f;
         // Светильник: свет вокруг сильнее, а сам кристалл чуть тусклее обычного, чтобы не слепил.
         const float LampGlow = -0.3f, LampLight = 0.8f;
-        // Призрачный кристалл бледный за счёт своего цвета, а не свечения. Если его погасить, остаётся голубой отсвет,
-        // поэтому разряженный посох только тускнеет, дымка и ореол остаются.
-        const float GhostDim = 0.4f;
-        static readonly Color GhostBlink = new Color(0.5f, 0.75f, 0.65f, 0f);
+        // У посоха призыва сам кристалл невидим: игра прячет его и рисует поверх призрачный слой.
+        // Поэтому гаснет, мигает и вспыхивает именно этот слой. Разряженный он почти прозрачный, как стекло.
+        const string GhostStaff = "StaffOfWTF";
+        static readonly Color GhostColor = new Color(0.824f, 0.941f, 0.68f, 1f);
+        const float GhostDim = 0.2f, GhostBase = 0.07f, GhostBlink = 0.18f, GhostFlash = 0.3f;
         static readonly System.Reflection.FieldInfo LightRange = typeof(NecroLight).GetField("m_Range",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
         bool ghost;
@@ -526,9 +537,9 @@ namespace StaffModCore
         {
             if (held == weapon && (weapon != null || (object)held == null)) return;
             Set(1f); // отпущенный посох снова светит как обычно
-            ghost = false;
             renderers.Clear(); colors.Clear(); lights.Clear(); intensities.Clear(); ranges.Clear();
             held = weapon;
+            ghost = weapon != null && weapon.ItemDef.id == GhostStaff;
             if (weapon == null) return;
             foreach (MeshRenderer r in weapon.GetComponentsInChildren<MeshRenderer>(true))
             {
@@ -536,7 +547,6 @@ namespace StaffModCore
                 if (m == null || !m.HasProperty("_EmissionColor")) continue;
                 // У посоха Тенерождённых другой материал: древко в нём не светится, и трогать его не надо.
                 if (!m.HasProperty("_PrimaryColor") && m.GetColor("_EmissionColor").maxColorComponent < 0.01f) continue;
-                if (r.sharedMaterials.Length > 1) ghost = true;
                 Color c = m.GetColor("_EmissionColor");
                 renderers.Add(r);
                 colors.Add(c.maxColorComponent > 0.01f ? c : Fallback);
@@ -556,11 +566,12 @@ namespace StaffModCore
             {
                 if (renderers[i] == null) continue;
                 renderers[i].GetPropertyBlock(block);
-                block.SetColor("_EmissionColor", colors[i] * (k + LampGlow * lamp) + (ghost ? GhostBlink * blink : Color.clear));
+                block.SetColor("_EmissionColor", colors[i] * (k + LampGlow * lamp));
                 if (ghost)
                 {
-                    float c = Mathf.Lerp(GhostDim, 1f, Mathf.Max(k, 0.8f * blink));
-                    block.SetColor("_Color", new Color(c, c, c, 1f));
+                    float c = Mathf.Lerp(GhostDim, 1f, Mathf.Max(k, blink));
+                    block.SetColor("_overlayColor", new Color(GhostColor.r * c, GhostColor.g * c, GhostColor.b * c, 1f));
+                    block.SetFloat("_mulBase", k > 1f ? Mathf.Lerp(GhostBase, GhostFlash, (k - 1f) / 2f) : Mathf.Lerp(GhostBase, GhostBlink, blink));
                 }
                 renderers[i].SetPropertyBlock(block);
             }

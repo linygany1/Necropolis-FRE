@@ -22,6 +22,9 @@ namespace StaffModCore
         const string Bone = "j_l_weapon";
         const float ReloadFrom = 0.42f; // тяжёлый выстрел: отсюда начинается перезарядка
         const float ReloadDone = 0.8f;  // болты уже в арбалете
+        const float SlowTime = 0.5f;    // на столько секунд дольше перезарядка после тяжёлого выстрела
+        const float SlowFrom = 0.52f;   // замедляется эта часть движения, она идёт сразу после звука перезарядки
+        const float SlowTo = 0.8f;
         const int FanBolts = 3;         // тяжёлый выстрел: столько болтов веером
         const float FanAngle = 10f;     // градусов между соседними болтами
         const InputControlType BuyKey = InputControlType.Action3;
@@ -116,6 +119,7 @@ namespace StaffModCore
             }
             UpdateCounter(weapon == null || !actor.IsAlive ? null : inv);
             UpdateShop(inv);
+            UpdateSlow();
             if (weapon == null) { current = null; wantReload = false; wantSound = false; Mute(actor, false); return; }
 
             bool fired = (bool)Triggered.GetValue(weapon);
@@ -230,6 +234,7 @@ namespace StaffModCore
                 if (a != null) a.Play(actor.thisAnimator.GetCurrentState(0), 0, ReloadFrom);
                 wantSound = true;
             }
+            if (fired && t >= SlowFrom && t < SlowTo) Slow(actor);
             if (wantSound && t >= ReloadSound.At(shot.Def, current) && t < 1f)
             {
                 wantSound = false;
@@ -241,6 +246,44 @@ namespace StaffModCore
                 int loaded = Mathf.Min(Magazine, total);
                 if (Loaded(inv) != loaded) Write(inv, total, loaded);
             }
+        }
+
+        // Замедляем движение через игру, а не напрямую: так его увидят и остальные игроки.
+        static Actor slowActor;
+        static float slowSpeed, slowUntil;
+
+        static void Slow(Actor actor)
+        {
+            if (slowActor != null) return;
+            Animator a = actor.thisAnimator.GameObject.GetComponent<Animator>();
+            float speed = actor.thisAnimator.Speed;
+            if (a == null || speed <= 0f) return;
+            AnimatorClipInfo[] clips = a.GetCurrentAnimatorClipInfo(0);
+            if (clips.Length == 0) return;
+            float part = (SlowTo - SlowFrom) * clips[0].clip.length / speed;
+            slowActor = actor;
+            slowSpeed = speed * part / (part + SlowTime);
+            slowUntil = 0f;
+            actor.thisAnimator.SetSpeed(slowSpeed, true);
+        }
+
+        // Возвращаем обычную скорость, когда перезарядка кончилась или её прервали: ударом, рывком, сменой оружия.
+        static void UpdateSlow()
+        {
+            if (slowActor == null) { slowActor = null; return; }
+            if (slowActor.thisAnimator == null) { slowActor = null; return; }
+            Shot shot = slowActor.IsAlive && slowActor.IsAttacking ? Find(slowActor.CurrentAction) : null;
+            if (slowUntil == 0f)
+            {
+                if (shot != null && shot.Heavy && !slowActor.thisAnimator.IsInTransition(0)
+                    && slowActor.thisAnimator.GetCurrentStateNormalizedTime(0) < SlowTo) return;
+                slowUntil = Time.time + 0.5f;
+                slowActor.RefreshSpeed();
+                return;
+            }
+            // Игра на миг останавливает движение при ударе и потом возвращает прежнюю скорость, то есть нашу.
+            if (slowActor.thisAnimator.Speed == slowSpeed) slowActor.RefreshSpeed();
+            if (Time.time > slowUntil) slowActor = null;
         }
 
         static bool CanReload(Actor actor)
