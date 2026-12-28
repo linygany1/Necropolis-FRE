@@ -12,12 +12,11 @@ using UnityEngine.UI;
 namespace StaffModCore
 {
     // Запас болтов: 40 на героя, из них 10 в арбалете. Общий для всех арбалетов, хранится в сохранении игры.
+    // У мортиры свой запас: 35 бомб, перезарядка после каждой, тяжёлого выстрела нет.
     // Огнемёт болтов не тратит, у него нагрев (Heat.cs).
+    // Мушкетон (Blunderbuss) и Gauntlet мод не трогает: у них другой набор движений.
     public static class Crossbow
     {
-        const int Max = 40;
-        const int Magazine = 10;
-        const int BoltPrice = 10;
         const string Currency = "Gem1";
         const string MoveSetName = "ms-weapon-crossbow";
         const string Bone = "j_l_weapon";
@@ -28,12 +27,24 @@ namespace StaffModCore
         const float SlowTo = 0.8f;
         const int FanBolts = 3;         // тяжёлый выстрел: столько болтов веером
         const float FanAngle = 10f;     // градусов между соседними болтами
-        const InputControlType BuyKey = InputControlType.Action3;
+
+        class Ammo
+        {
+            public string Name, TotalKey, LoadedKey;
+            public int Max, Magazine, Price;
+            public InputControlType BuyKey;     // кнопка в лавке
+            public string ButtonText;
+            public bool BuyPressed;
+        }
 
         // В сохранении нет места для «ноль болтов», поэтому хранится число на единицу больше.
         // Нет записи: герой новый или из старого сохранения, запас полный.
-        const string TotalKey = "StaffMod_Bolts";
-        const string LoadedKey = "StaffMod_BoltsLoaded";
+        static readonly Ammo Bolts = new Ammo { Name = "Болты", TotalKey = "StaffMod_Bolts", LoadedKey = "StaffMod_BoltsLoaded",
+            Max = 40, Magazine = 10, Price = 10, BuyKey = InputControlType.Action3 };
+        static readonly Ammo Bombs = new Ammo { Name = "Бомбы", TotalKey = "StaffMod_Bombs", LoadedKey = "StaffMod_BombsLoaded",
+            Max = 35, Magazine = 1, Price = 20, BuyKey = InputControlType.Action4 };
+        static readonly Ammo[] AllAmmo = { Bolts, Bombs };
+        static Ammo ammo = Bolts; // чем стреляет оружие в руках
 
         static readonly HashSet<string> Shops = new HashSet<string> { "DevarNormal", "OldManNormal", "Chemist" };
 
@@ -55,17 +66,17 @@ namespace StaffModCore
             public ActionDef Def;
             public float Stamina;
             public float Exhaustion;
-            public int Attack;
             public bool Heavy;
             public ActionDef Light;  // обычный выстрел того же героя
+            public string[] After;   // после каких движений его можно начать, как в игре
         }
 
         static readonly List<Shot> shots = new List<Shot>();
         static bool armed = true;      // следующий выстрел настоящий
         static bool wasFired;
         static bool wantReload;
+        static float reloadStarted = -1f;
         static bool toldEmpty;
-        static bool buyPressed;
         static WeaponBody current;
         static Shot last;
         static bool wantSound;         // перезарядка началась с середины движения, её звук ещё не сыгран
@@ -77,18 +88,19 @@ namespace StaffModCore
                 ActionDef a = data.ActionDefs.Get(id);
                 if (a == null || !a.ContainsMoveSet(MoveSetName)) continue;
                 if (a.group != "Thief" && a.group != "Brute" && a.group != "Arcanist") continue; // только герои
-                shots.Add(new Shot { Def = a, Stamina = a.staminaCostAdj, Exhaustion = a.exhaustion, Attack = a.attackMod,
-                    Heavy = a.intentType == ActionDef.IntentType.I4 });
+                shots.Add(new Shot { Def = a, Stamina = a.staminaCostAdj, Exhaustion = a.exhaustion,
+                    Heavy = a.intentType == ActionDef.IntentType.I4, After = a.preconditionLabels });
             }
             foreach (Shot heavy in shots)
                 foreach (Shot light in shots)
                     if (heavy.Heavy && !light.Heavy && light.Def.group == heavy.Def.group) heavy.Light = light.Def;
             Heat.Apply(data);
-            Debug.Log("[StaffMod] crossbow ammo " + Magazine + "/" + Max + ", shots " + shots.Count);
+            Debug.Log("[StaffMod] crossbow ammo " + Bolts.Magazine + "/" + Bolts.Max + ", bombs " + Bombs.Max + ", shots " + shots.Count);
         }
 
-        public static int Total(Inventory inv) { return Read(inv, TotalKey, Max); }
-        public static int Loaded(Inventory inv) { return Mathf.Min(Read(inv, LoadedKey, Magazine), Total(inv)); }
+        public static int Total(Inventory inv) { return Total(inv, ammo); }
+        public static int Loaded(Inventory inv) { return Mathf.Min(Read(inv, ammo.LoadedKey, ammo.Magazine), Total(inv)); }
+        static int Total(Inventory inv, Ammo a) { return Read(inv, a.TotalKey, a.Max); }
 
         static int Read(Inventory inv, string key, int full)
         {
@@ -96,10 +108,12 @@ namespace StaffModCore
             return n == 0 ? full : Mathf.Clamp(n - 1, 0, full);
         }
 
-        static void Write(Inventory inv, int total, int loaded)
+        static void Write(Inventory inv, int total, int loaded) { Write(inv, ammo, total, loaded); }
+
+        static void Write(Inventory inv, Ammo a, int total, int loaded)
         {
-            inv.SetAmmo(TotalKey, total + 1);
-            inv.SetAmmo(LoadedKey, loaded + 1);
+            inv.SetAmmo(a.TotalKey, total + 1);
+            inv.SetAmmo(a.LoadedKey, loaded + 1);
         }
 
         // Вызывается и в Update, и в LateUpdate: выстрел происходит между ними.
@@ -120,20 +134,22 @@ namespace StaffModCore
                 if (weapon != null && (weapon.ItemDef == null || weapon.ItemDef.moveSet != MoveSetName)) weapon = null;
             }
             bool hot = Heat.Is(weapon); // огнемёт: вместо болтов нагрев
+            bool mortar = IsMortar(weapon);
+            ammo = mortar ? Bombs : Bolts;
             UpdateCounter(weapon == null || !actor.IsAlive ? null : inv, hot);
             UpdateShop(inv);
             UpdateSlow();
             if (!hot) Heat.Update(actor, null, false);
-            if (weapon == null) { current = null; wantReload = false; wantSound = false; Mute(actor, false); return; }
+            if (weapon == null) { current = null; wantReload = false; wantSound = false; Mute(actor, false); Block(false, false); return; }
 
             bool fired = (bool)Triggered.GetValue(weapon);
             if (weapon != current) { current = weapon; wasFired = fired; wantReload = false; }
             Shot shot = actor.IsAlive && actor.IsAttacking ? Find(actor.CurrentAction) : null;
-            if (hot) { UpdateHot(actor, weapon, shot, fired); return; }
+            if (hot) { Block(false, false); UpdateHot(actor, weapon, shot, fired); return; }
             if (fired && !wasFired && armed)
             {
                 int loaded = Loaded(inv);
-                int spent = Mathf.Min(shot != null && shot.Heavy && !IsMortar(weapon) ? FanBolts : 1, loaded);
+                int spent = Mathf.Min(shot != null && shot.Heavy && !mortar ? FanBolts : 1, loaded);
                 if (spent > 1) Fan(actor, weapon, shot.Def, spent);
                 loaded -= spent;
                 int left = Mathf.Max(0, Total(inv) - spent);
@@ -143,8 +159,11 @@ namespace StaffModCore
             wasFired = fired;
             Spread(weapon);
             SetArmed(Loaded(inv) > 0);
+            // У мортиры тяжёлого выстрела нет. А пока идёт перезарядка, частые нажатия не должны её сбивать.
+            Block(mortar, Loaded(inv) == 0 && Total(inv) > 0
+                && (wantReload || shot != null && shot.Heavy || Time.time < reloadStarted + 0.3f));
             foreach (Shot s in shots) // каждый болт веера бьёт как обычный выстрел
-                if (s.Heavy && s.Light != null) s.Def.attackMod = IsMortar(weapon) ? s.Attack : s.Light.attackMod;
+                if (s.Heavy && s.Light != null) s.Def.attackMod = s.Light.attackMod;
             if (shot != null) last = shot;
             // Выстрела нет, значит и звука его быть не должно. На перезарядку это не распространяется.
             Mute(actor, shot != null && !armed && !fired && (!shot.Heavy || Total(inv) == 0)
@@ -185,7 +204,15 @@ namespace StaffModCore
             if (t >= SlowFrom && t < SlowTo) Slow(actor);
         }
 
-        // Мортира стреляет бомбами, их взрыв ранит и самого стрелка: три сразу его убивают. Тяжёлый выстрел у неё прежний.
+        static readonly string[] Never = { "StaffMod_never" };
+
+        // Игра не даёт выбрать движение, пока не было того, после которого оно разрешено. Перезарядку мод запускает сам,
+        // мимо этой проверки.
+        static void Block(bool heavy, bool light)
+        {
+            foreach (Shot s in shots) s.Def.preconditionLabels = (s.Heavy ? heavy : light) ? Never : s.After;
+        }
+
         public static bool IsMortar(WeaponBody weapon) { return weapon != null && weapon.ItemDef.id == "Mortar"; }
 
         static Shot Find(ActionDef def)
@@ -258,7 +285,7 @@ namespace StaffModCore
             if (total == 0)
             {
                 if (!fired) toldEmpty = false;
-                else if (!toldEmpty) { toldEmpty = true; Say("Болты кончились: купи у Девара, Старика или Химика"); }
+                else if (!toldEmpty) { toldEmpty = true; Say(ammo.Name + " кончились: купи у Девара, Старика или Химика"); }
                 return;
             }
             if (!shot.Heavy) { if (!armed) wantReload = true; return; }
@@ -279,7 +306,7 @@ namespace StaffModCore
             if (t >= ReloadDone && t < 1f)
             {
                 wantReload = false;
-                int loaded = Mathf.Min(Magazine, total);
+                int loaded = Mathf.Min(ammo.Magazine, total);
                 if (Loaded(inv) != loaded) Write(inv, total, loaded);
             }
         }
@@ -334,7 +361,7 @@ namespace StaffModCore
             // У ледяного, ядовитого и других особых арбалетов своя пауза между выстрелами, и игра в это время
             // не даёт выбрать тяжёлый выстрел. Перезарядке она не мешает, поэтому берём движение сами.
             foreach (Shot s in shots)
-                if (last != null && s.Heavy && s.Def.group == last.Def.group) { actor.PlayAction(s.Def); return; }
+                if (last != null && s.Heavy && s.Def.group == last.Def.group) { reloadStarted = Time.time; actor.PlayAction(s.Def); return; }
         }
 
         static bool MenuOpen
@@ -372,58 +399,78 @@ namespace StaffModCore
             }
             int loaded = Loaded(inv);
             string text = hot ? Heat.Text
-                : "Болты " + (loaded == 0 ? "<color=#FF5040>0</color>" : loaded.ToString()) + " / " + (Total(inv) - loaded);
+                : ammo.Name + " " + (loaded == 0 ? "<color=#FF5040>0</color>" : loaded.ToString()) + " / " + (Total(inv) - loaded);
             if (text == labelText) return;
             labelText = text;
             label.text = text;
             label.gameObject.SetActive(true);
         }
 
-        // Кнопка в лавке: одним нажатием до полного запаса, а если гемов мало, то на сколько хватит.
-        static string buttonText;
+        // Кнопки в лавке: одним нажатием до полного запаса, а если гемов мало, то на сколько хватит.
         static int pressFrame = -1;
+        static float openedAt = -1f; // нажатие, которым открыли лавку, не должно ничего купить
 
         static void UpdateShop(Inventory inv)
         {
-            if (inv == null || !MenuOpen || ItemMenuController.Instance.CurrentMenu != ItemMenuController.InGameMenus.STORE)
+            Shop shop = null;
+            if (inv != null && MenuOpen && ItemMenuController.Instance.CurrentMenu == ItemMenuController.InGameMenus.STORE)
+                shop = CurShop.GetValue(StoreData.GetValue(ItemMenuController.Instance)) as Shop;
+            bool sells = shop != null && shop.Def != null && Shops.Contains(shop.Def.id);
+            if (!sells)
             {
-                buyPressed = false; buttonText = null;
+                foreach (Ammo a in AllAmmo) { a.BuyPressed = false; a.ButtonText = null; }
+                openedAt = -1f;
                 return;
             }
-            Shop shop = CurShop.GetValue(StoreData.GetValue(ItemMenuController.Instance)) as Shop;
-            if (shop == null || shop.Def == null || !Shops.Contains(shop.Def.id)) return;
-            int need = Max - Total(inv);
-            int count = need;
-            while (count > 0 && inv.GetAdjustedStoreCost(Currency, count * BoltPrice) > inv.GetCurrency(Currency)) count--;
-            int price = count > 0 ? inv.GetAdjustedStoreCost(Currency, count * BoltPrice) : 0;
+            if (openedAt < 0f) openedAt = Time.realtimeSinceStartup;
+            // Сначала покупки, потом кнопки: иначе после покупки они меняются местами.
+            foreach (Ammo a in AllAmmo) Buy(inv, a);
+            foreach (Ammo a in AllAmmo) UpdateButton(inv, a);
+        }
 
+        // Сколько штук не хватает до полного запаса и на сколько хватит гемов.
+        static int Affordable(Inventory inv, Ammo a, out int price)
+        {
+            int count = a.Max - Total(inv, a);
+            while (count > 0 && inv.GetAdjustedStoreCost(Currency, count * a.Price) > inv.GetCurrency(Currency)) count--;
+            price = count > 0 ? inv.GetAdjustedStoreCost(Currency, count * a.Price) : 0;
+            return count;
+        }
+
+        static void Buy(Inventory inv, Ammo a)
+        {
             InputDevice device = LazySingletonBehavior<UIManager>.Instance.ActiveDevice;
-            if (buyPressed || (device != null && device.GetControl(BuyKey).WasPressed && pressFrame != Time.frameCount))
+            bool key = device != null && device.GetControl(a.BuyKey).WasPressed && pressFrame != Time.frameCount
+                && Time.realtimeSinceStartup > openedAt + 0.3f;
+            if (!a.BuyPressed && !key) return;
+            a.BuyPressed = false;
+            pressFrame = Time.frameCount;
+            int price;
+            int count = Affordable(inv, a, out price);
+            if (count > 0)
             {
-                buyPressed = false;
-                pressFrame = Time.frameCount;
-                if (count > 0)
-                {
-                    inv.RemoveCurrency(Currency, price);
-                    int total = Total(inv) + count;
-                    Write(inv, total, Mathf.Min(Magazine, total));
-                    Debug.Log("[StaffMod] bolts bought " + count + " for " + price);
-                    AudioBankManager.Instance.audioUISelect.PostEvent();
-                    ItemMenuController.Instance.RefreshActiveMenu();
-                }
-                else AudioBankManager.Instance.audioUIDeny.PostEvent();
-                buttonText = null;
-                return;
+                inv.RemoveCurrency(Currency, price);
+                int total = Total(inv, a) + count;
+                Write(inv, a, total, Mathf.Min(a.Magazine, total));
+                Debug.Log("[StaffMod] " + a.TotalKey + " bought " + count + " for " + price);
+                AudioBankManager.Instance.audioUISelect.PostEvent();
+                ItemMenuController.Instance.RefreshActiveMenu();
             }
+            else AudioBankManager.Instance.audioUIDeny.PostEvent();
+        }
 
-            string text = need == 0 ? "Болты полные (" + Max + ")"
-                : count == 0 ? "Болты: нужно " + inv.GetAdjustedStoreCost(Currency, BoltPrice) + " гемов"
-                : "Болты +" + count + " за " + price + " гемов";
+        static void UpdateButton(Inventory inv, Ammo a)
+        {
+            int price;
+            int count = Affordable(inv, a, out price);
+            string text = Total(inv, a) == a.Max ? a.Name + " полные (" + a.Max + ")"
+                : count == 0 ? a.Name + ": нужно " + inv.GetAdjustedStoreCost(Currency, a.Price) + " гемов"
+                : a.Name + " +" + count + " за " + price + " гемов";
             ItemMenuLayout layout = ItemMenuController.Instance.SharedLayout;
             var buttons = (Dictionary<InputControlType, ButtonTextLayout>)ActiveButtons.GetValue(layout);
-            if (text == buttonText && buttons.ContainsKey(BuyKey)) return;
-            buttonText = text;
-            layout.AddButton(BuyKey, text, delegate { buyPressed = true; },
+            if (text == a.ButtonText && buttons.ContainsKey(a.BuyKey)) return;
+            a.ButtonText = text;
+            layout.AddButton(a.BuyKey, text, delegate { a.BuyPressed = true; },
                 count > 0 ? ButtonTextLayout.ButtonState.ACTIVE : ButtonTextLayout.ButtonState.INACTIVE);
         }
     }
