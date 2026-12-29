@@ -17,6 +17,9 @@ namespace NecroWorld
     {
         public static float OpenSeconds = 300f;
         const float Clearance = 1.5f; // ближе к проёму никого быть не должно
+        // Звук двери начинается с трёх секунд тишины: при открытии их занимает движение героя.
+        // Поэтому при закрытии звук запускается раньше створок и створки трогаются через секунду после первого удара, как при открытии.
+        const float SoundLead = 2.3f;
 
         class Door
         {
@@ -145,6 +148,24 @@ namespace NecroWorld
         static IEnumerator Close(Door d)
         {
             GameObject root = InitialRoot.Get(d.Chooser), open = UsedRoot.Get(d.Chooser);
+            AudioEventsAsset sound = d.Handle.onInteractAudio;
+            if (sound != null)
+            {
+                // У двери из сохранения ручка ещё выключена, звук идёт от самой двери.
+                GameObject source = d.Handle.gameObject.activeInHierarchy ? d.Handle.gameObject : d.Chooser.gameObject;
+                sound.PostEvent(source);
+                float start = Time.time + SoundLead;
+                while (Time.time < start) yield return null;
+                if (d.Chooser == null || d.Handle == null) yield break;
+                if (!d.Chooser.gameObject.activeInHierarchy || IsBlocked(d))
+                {
+                    // В проём успели войти: звук отменяется, пока он ещё не слышен.
+                    AkSoundEngine.ExecuteActionOnEvent(unchecked((uint)sound.id), AkActionOnEventType.AkActionOnEventType_Stop, source);
+                    d.CloseAt = Time.time + 1f;
+                    d.Closing = null;
+                    yield break;
+                }
+            }
             // Пока створки едут, дверь занята: нажатие в этот момент пропало бы.
             Used.Set(d.Handle, true);
             Handled.Set(d.Handle, true);
@@ -155,7 +176,6 @@ namespace NecroWorld
                 if (c != null && !c.transform.IsChildOf(d.Handle.transform)) c.enabled = true;
             if (LazySingletonBehavior<NavManager>.HasInstance) LazySingletonBehavior<NavManager>.Instance.DirtyRegion(Doorway(d));
             foreach (RxMatFader f in root.GetComponentsInChildren<RxMatFader>()) f.Activate(false);
-            if (d.Handle.onInteractAudio != null) d.Handle.onInteractAudio.PostEvent(d.Handle.gameObject);
 
             float wait = 0f;
             RxAnimation[] leaves = root.GetComponentsInChildren<RxAnimation>();
