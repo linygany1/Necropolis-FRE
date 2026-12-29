@@ -17,6 +17,8 @@ namespace NecroWorld
         const string FistItem = "BaseShortsword", ShoveItem = "SmallShield";
         const float FistDamage = 0.5f;  // доля от урона самого слабого кинжала
         const float ShoveCooldown = 2f;
+        const float StepScale = 0.3f;   // рывок вперёд при ударе кулаком: в игре он рассчитан на меч
+        const float BladeScale = 0.7f;  // длина удара от руки, доля от клинка кинжала
         const float Delay = 0.4f;       // при смене оружия рука пустеет на мгновение, это не считается
 
         // Невидимый предмет в руке.
@@ -50,6 +52,7 @@ namespace NecroWorld
                 Transform bone = actor.GetNamedTransform(def.boneRef);
                 WeaponBody weapon = own.GetComponent<WeaponBody>();
                 if (bone == null || weapon == null) { UnityEngine.Object.Destroy(own); return; }
+                if (def.id == FistItem) Shorten(weapon);
                 own.name = "NecroWorld " + def.id;
                 own.transform.SetParent(bone, false);
                 own.transform.localPosition = Vector3.zero;
@@ -65,6 +68,22 @@ namespace NecroWorld
                 weapon.Item = item;
                 weapon.OnEquip();
                 Weapon = weapon;
+            }
+
+            // Удар считается по длине клинка. Оставляем только часть у самой руки.
+            static void Shorten(WeaponBody weapon)
+            {
+                foreach (Collider c in weapon.GetComponentsInChildren<Collider>(true))
+                {
+                    BoxCollider box = c as BoxCollider;
+                    if (box == null) continue;
+                    Vector3 size = box.size, center = box.center;
+                    int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+                    center[axis] -= Mathf.Sign(center[axis]) * size[axis] * (1f - BladeScale) / 2f;
+                    size[axis] *= BladeScale;
+                    box.center = center;
+                    box.size = size;
+                }
             }
 
             // Героя переодели в другое тело, или предмет уничтожен вместе со старым.
@@ -89,6 +108,8 @@ namespace NecroWorld
 
         static readonly Field<Equippable, Renderer[]> Renderers = new Field<Equippable, Renderer[]>("renderers");
         static readonly Field<WeaponBody, Necro.FX.WeaponFXGroup> Trail = new Field<WeaponBody, Necro.FX.WeaponFXGroup>("fxGroup");
+        static readonly Field<HBS.Nav.NavAgent, Vector3> Step = new Field<HBS.Nav.NavAgent, Vector3>("rootMotionPositionDelta");
+        static readonly Field<Actor, ActionDef> Current = new Field<Actor, ActionDef>("currentAction");
         static readonly Field<Inventory, Dictionary<string, List<Equippable>>> Equipped = new Field<Inventory, Dictionary<string, List<Equippable>>>("equippedObjects");
 
         static readonly MethodInfo Stagger = AccessTools.Method(typeof(Actor), "NotifyWeaponStagger"), WeaponAudio = AccessTools.Method(typeof(Actor), "SelectWeaponAudio");
@@ -179,6 +200,8 @@ namespace NecroWorld
                 new HarmonyMethod(me, "TouchBegin"), null, null, new HarmonyMethod(me, "SoftEnd"), null);
             harmony.Patch(AccessTools.Method(typeof(Actor), "ApplyImpactForce"),
                 new HarmonyMethod(me, "PushBegin"), null, null, new HarmonyMethod(me, "SoftEnd"), null);
+            harmony.Patch(AccessTools.Method(typeof(HBS.Nav.NavAgent), "ApplyRootMotion"),
+                new HarmonyMethod(me, "StepBegin"), new HarmonyMethod(me, "StepEnd"));
             harmony.Patch(AccessTools.Method(typeof(Actor), "NotifyWeaponKnockdown"), new HarmonyMethod(me, "NoKnockdown"));
         }
 
@@ -258,6 +281,22 @@ namespace NecroWorld
             Hands h = Of(context.sourceActor);
             if (IsFist(h, context.sourceAction)) damageScale *= FistDamage;
             else if (IsShove(h, context.sourceAction)) damageScale = 0f;
+        }
+
+        public static void StepBegin(HBS.Nav.NavAgent __instance, ref Vector3 __state) { __state = Step.Get(__instance); }
+
+        public static void StepEnd(HBS.Nav.NavAgent __instance, Vector3 __state)
+        {
+            foreach (KeyValuePair<Actor, Hands> p in heroes)
+            {
+                if (p.Key == null || !ReferenceEquals(p.Key.NavAgent, __instance)) continue;
+                if (!p.Key.IsAttacking || !IsFist(p.Value, Current.Get(p.Key))) return;
+                Vector3 step = Step.Get(__instance) - __state;
+                step.x *= StepScale;
+                step.z *= StepScale;
+                Step.Set(__instance, __state + step);
+                return;
+            }
         }
 
         public static void TouchBegin(WeaponBody __instance, ref bool __state)

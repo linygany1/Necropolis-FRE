@@ -121,6 +121,10 @@ namespace NecroWorld
             }
         }
 
+        // Для окна проверки: сколько дверей ждут закрытия и закрыть их не дожидаясь.
+        public static int Waiting { get { return doors.FindAll(d => d.Chooser != null && d.Closing == null).Count; } }
+        public static void CloseNow() { foreach (Door d in doors) d.CloseAt = Time.time; }
+
         static Bounds Doorway(Door d)
         {
             Bounds? b = null;
