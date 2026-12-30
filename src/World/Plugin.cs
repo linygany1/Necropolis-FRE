@@ -6,10 +6,10 @@ using UnityEngine;
 
 namespace NecroWorld
 {
-    [BepInPlugin("linygany1.necropolis.world", "Кулаки, двери и Химик", BuildInfo.Version)]
+    [BepInPlugin("linygany1.necropolis.world", "Медноголовый", BuildInfo.Version)]
     public class Plugin : BaseUnityPlugin
     {
-        bool isOff, isReady;
+        bool isOff;
 
         void Start()
         {
@@ -17,8 +17,6 @@ namespace NecroWorld
             isOff = Game.HasOldMod();
             if (isOff) { Debug.LogError("[NecroWorld] old mod found, not started"); return; }
             Harmony harmony = new Harmony(Info.Metadata.GUID);
-            Fists.Patch(harmony);
-            Doors.Patch(harmony, this);
             BrazenHead.Patch(harmony, this);
             Speech.Patch(harmony, this);
             TestWindow.Patch(harmony);
@@ -30,18 +28,7 @@ namespace NecroWorld
         void Update()
         {
             if (isOff) return;
-            try
-            {
-                if (!isReady)
-                {
-                    if (Game.Data == null) return;
-                    isReady = true;
-                    Chemist.Apply();
-                }
-                Fists.Update();
-                Doors.Update();
-                BrazenHead.Update();
-            }
+            try { BrazenHead.Update(); }
             catch (Exception e) { Debug.LogError("[NecroWorld] " + e); }
         }
     }

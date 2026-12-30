@@ -7,7 +7,7 @@ using Necro;
 using NecroMods;
 using UnityEngine;
 
-namespace NecroWorld
+namespace NecroFists
 {
     // Бой голыми руками. Оружия в руке нет, в инвентаре и в сохранении тоже пусто, но удару в игре обязательно
     // нужен предмет. Поэтому к руке героя прикрепляется невидимый кинжал, а для толчка невидимый щит.
@@ -55,7 +55,7 @@ namespace NecroWorld
                 WeaponBody weapon = own.GetComponent<WeaponBody>();
                 if (bone == null || weapon == null) { UnityEngine.Object.Destroy(own); return; }
                 if (def.id == FistItem) Shorten(weapon);
-                own.name = "NecroWorld " + def.id;
+                own.name = "NecroFists " + def.id;
                 own.transform.SetParent(bone, false);
                 own.transform.localPosition = Vector3.zero;
                 own.transform.localRotation = Quaternion.identity;
@@ -181,7 +181,7 @@ namespace NecroWorld
             {
                 item = new Hidden(actor, id);
                 if (id == FistItem) WeaponAudio.Invoke(actor, new object[] { null });
-                Debug.Log("[NecroWorld] bare hands: " + id);
+                Debug.Log("[NecroFists] bare hands: " + id);
             }
         }
 

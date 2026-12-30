@@ -10,7 +10,7 @@ using Necro.Signaling;
 using NecroMods;
 using UnityEngine;
 
-namespace NecroWorld
+namespace NecroDoors
 {
     // Обычные двери закрываются сами через пять минут после открытия, и их можно открыть снова.
     // Двери за гемы и двери безопасных комнат остаются как есть.
@@ -107,7 +107,7 @@ namespace NecroWorld
             if (old != null) doors.Remove(old);
             d.CloseAt = Time.time + OpenSeconds;
             doors.Add(d);
-            Debug.Log("[NecroWorld] door opened at " + d.Chooser.transform.position);
+            Debug.Log("[NecroDoors] door opened at " + d.Chooser.transform.position);
         }
 
         public static void Update()
@@ -220,7 +220,7 @@ namespace NecroWorld
             Pending.Get(d.Handle).Clear();
             Initial.Set(d.Chooser, d.Handle); // сохранению и новым игрокам дверь снова отдаётся закрытой
             doors.Remove(d);
-            Debug.Log("[NecroWorld] door closed at " + d.Chooser.transform.position);
+            Debug.Log("[NecroDoors] door closed at " + d.Chooser.transform.position);
         }
 
         static AnimationState State(RxAnimation leaf)

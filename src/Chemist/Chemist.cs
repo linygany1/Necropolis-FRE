@@ -2,7 +2,7 @@ using Necro;
 using Necro.Procedural;
 using UnityEngine;
 
-namespace NecroWorld
+namespace NecroChemist
 {
     // Торговец Химик в серебряном сундуке. Готовый он в игре есть, но без метки, поэтому игра его никогда не выбирала.
     // Из двух помеченных она сама выбирает поровну, и у всех игроков в одной игре одинаково.
@@ -19,10 +19,10 @@ namespace NecroWorld
                 if (e.aref.EndsWith("/" + Silver)) silver = e;
                 if (e.aref.EndsWith("/" + Wooden)) wooden = e;
             }
-            if (silver == null || wooden == null) { Debug.LogError("[NecroWorld] chemist not found"); return; }
+            if (silver == null || wooden == null) { Debug.LogError("[NecroChemist] chemist not found"); return; }
             silver.tags = wooden.tags;
             SeededPrefabContentProxy.ClearCachedLists();
-            Debug.Log("[NecroWorld] silver chemist added");
+            Debug.Log("[NecroChemist] silver chemist added");
         }
     }
 }

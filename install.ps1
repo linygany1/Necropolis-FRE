@@ -59,7 +59,7 @@ function Remove-OldMod {
 $bep     = Join-Path $Game 'BepInEx'
 $plugins = Join-Path $bep 'plugins'
 $marker  = Join-Path $bep 'installed-by-necro-mods.txt'
-$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroWorld = 'Кулаки, двери и Химик'; NecroShields = 'Щиты Нагуалей'; NecroMerchant = 'Торговец Старик' }
+$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroFists = 'Кулаки'; NecroDoors = 'Двери'; NecroChemist = 'Химик'; NecroWorld = 'Медноголовый и окно проверки (F4)'; NecroShields = 'Щиты Нагуалей'; NecroMerchant = 'Торговец Старик'; NecroTargetLock = 'Захват цели' }
 
 # Проверяем всё нужное до первого изменения в игре.
 $zip = Get-ChildItem -Path (Join-Path $PSScriptRoot 'bepinex\BepInEx_win_x86_*.zip') -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -81,7 +81,7 @@ if (-not $Mods) {
     Write-Host ''
     $i = 0; foreach ($n in $names.Keys) { $i++; Write-Host "  $i  $($names[$n])" }
     $answer = Read-Host 'Какие моды поставить? Enter - все, или номера, например 1 2'
-    $picked = [regex]::Matches($answer, "[1-$($names.Count)]") | ForEach-Object { [int]$_.Value }
+    $picked = [regex]::Matches($answer, '\d+') | ForEach-Object { [int]$_.Value } | Where-Object { $_ -ge 1 -and $_ -le $names.Count }
     $Mods = @($names.Keys)
     if ($picked) { $Mods = @($picked | Sort-Object -Unique | ForEach-Object { @($names.Keys)[$_ - 1] }) }
 }

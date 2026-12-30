@@ -13,7 +13,7 @@ namespace NecroWorld
 {
     // Окно проверки по F4: выдать любое оружие модов, призвать врагов, запустить ответы Медноголового и так далее.
     // Пока окно открыто, герой стоит, а курсор свободен. Игра при этом идёт дальше.
-    // До посохов и арбалетов окно дотягивается через отражение: их модов может и не быть.
+    // До остальных модов окно дотягивается через отражение: их может и не быть.
     public class TestWindow : MonoBehaviour
     {
         public static KeyCode Key = KeyCode.F4;
@@ -61,6 +61,7 @@ namespace NecroWorld
 
         static bool isOpen, neverDie, calmEnemies;
         readonly List<GameObject> placed = new List<GameObject>();
+        static Type doors; // мод дверей или null, если он не установлен
         Action todo;
         Banner banner;
         GUIStyle panel, title, button, pressed, text;
@@ -99,6 +100,8 @@ namespace NecroWorld
         {
             get { return LazySingletonBehavior<NetworkManager>.HasInstance && LazySingletonBehavior<NetworkManager>.Instance.IsSimulationServer; }
         }
+
+        void Start() { doors = AccessTools.TypeByName("NecroDoors.Doors"); }
 
         void Update()
         {
@@ -193,7 +196,7 @@ namespace NecroWorld
             if (Press("+1000 гемов")) todo = delegate { Bag(hero).AddCurrency(Gem, 1000, false); };
 
             GUILayout.Label("Двери", title);
-            GUILayout.Label("Открытых дверей, которые закроются сами: " + Doors.Waiting, text);
+            GUILayout.Label(Waiting < 0 ? "Мод дверей не установлен: сами они не закроются" : "Открытых дверей, которые закроются сами: " + Waiting, text);
             GUILayout.BeginHorizontal();
             if (Press("Поставить дверь")) todo = delegate { Put(hero, Door, 4f); };
             if (Press("Закрыть сейчас")) todo = CloseDoors;
@@ -216,7 +219,7 @@ namespace NecroWorld
             GUILayout.Label("Медноголовый", title);
             float far = BrazenHead.Distance(hero);
             GUILayout.Label(far < 0f ? "Рядом его нет. Он стоит в стартовой комнате и под безопасными комнатами."
-                : "До него " + Mathf.RoundToInt(far) + " м. Обычные удары по нему тоже считаются, но не чаще раза в 3 секунды. Кнопки ниже действуют сразу.", text);
+                : "До него " + Mathf.RoundToInt(far) + " м. Обычные удары по нему тоже считаются, но не чаще раза в 5 секунд. Кнопки ниже действуют сразу.", text);
             GUI.enabled = far >= 0f && IsHost;
             for (int i = 0; i < Answers.Length; i += 2)
             {
@@ -303,8 +306,9 @@ namespace NecroWorld
             Bag(hero).AddEquipment(Game.Data.Items.Get(id).CreateItem(), true, null);
         }
 
-        static void EmptyHands(Actor hero)
+        void EmptyHands(Actor hero)
         {
+            if (AccessTools.TypeByName("NecroFists.Fists") == null) { Say("Мод кулаков не установлен"); return; }
             Inventory bag = Bag(hero);
             foreach (string hand in Hands)
             {
@@ -386,8 +390,15 @@ namespace NecroWorld
 
         void CloseDoors()
         {
-            Say(Doors.Waiting == 0 ? "Открытых дверей нет: сначала открой обычную дверь" : "Дверь закроется, как только в проёме и рядом никого не будет");
-            Doors.CloseNow();
+            if (Waiting < 0) { Say("Мод дверей не установлен"); return; }
+            Say(Waiting == 0 ? "Открытых дверей нет: сначала открой обычную дверь" : "Дверь закроется, как только в проёме и рядом никого не будет");
+            AccessTools.Method(doors, "CloseNow").Invoke(null, null);
+        }
+
+        // Сколько дверей ждут закрытия, меньше нуля: мода дверей нет.
+        static int Waiting
+        {
+            get { return doors == null ? -1 : (int)AccessTools.Property(doors, "Waiting").GetValue(null, null); }
         }
 
         // Поставленное не принадлежит ни одной комнате, поэтому в сохранение не попадает.

@@ -32,7 +32,7 @@ namespace NecroWorld
         };
         static readonly string[] Taunts = { "Возомнил себя умным?", "Думаешь, такой хитрый?", "Усложним задачу", "Балуешься?" };
 
-        const float Calm = 3f;          // столько он не замечает новых атак после каждого ответа
+        const float Calm = 5f;          // столько он не замечает новых атак после каждого ответа
         const float Cooling = 60f;      // если столько его не трогать, злость убавляется на один шаг
         const float BombRadius = 1.5f;  // бомба, взорвавшаяся не дальше этого от стенки, тоже атака
         const string KnightId = "ClockworkKnightSoldier", EyeKnightId = "DeathEyeClockworkKnight";
@@ -224,11 +224,11 @@ namespace NecroWorld
             float shots = targets.Length * (AimTime + ShotTime + NextShot);
             if (deadly)
             {
-                head.Ready = Time.time + WrathTime + shots + 2f;
+                head.Ready = Time.time + WrathTime + shots + Calm;
                 Send(attacker, Wrath, null, 0);
                 runner.StartCoroutine(Rage(head));
             }
-            else head.Ready = Time.time + Calm + shots - (AimTime + ShotTime + NextShot);
+            else head.Ready = Time.time + shots + Calm;
             runner.StartCoroutine(Punish(head, targets, deadly));
         }
 
