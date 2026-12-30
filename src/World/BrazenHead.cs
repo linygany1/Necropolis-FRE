@@ -9,6 +9,7 @@ using HBS.Pooling;
 using HBS.Util;
 using Necro;
 using Necro.FX;
+using NecroMods;
 using UnityEngine;
 
 namespace NecroWorld

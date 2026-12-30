@@ -4,9 +4,10 @@ using System.Reflection;
 using HarmonyLib;
 using HBS;
 using Necro;
+using NecroMods;
 using UnityEngine;
 
-namespace NecroWorld
+namespace NecroShields
 {
     // Щиты Нагуалей. Толчок заряженным щитом делает то же, что и сам Нагуаль, с которого он снят, и щит гаснет на 10 секунд.
     // Способность запускает только владелец героя, другим участникам её пересылает сама игра. Как ведут себя луч и шар,
@@ -151,7 +152,7 @@ namespace NecroWorld
             ActionDef cast = Cast(shove, id, power);
             GameEffectManager.ApplyEffects(cast.triggerEffects, __instance, shield, cast, null, __instance.Position);
             CameraShakeEmitter.DoShake(__instance.Position, power.Beam > 0f ? 0.4f : 0.7f);
-            Debug.Log("[NecroWorld] shield power " + id);
+            Debug.Log("[NecroShields] power " + id);
         }
 
         // id у действия остаётся от толчка: его знают игры других участников.
@@ -171,7 +172,7 @@ namespace NecroWorld
         static EffectDef[] Effects(string ids)
         {
             if (ids == null) return new EffectDef[0];
-            return Array.ConvertAll(ids.Split(','), id => NecroMods.Game.Data.Effects.Get(id));
+            return Array.ConvertAll(ids.Split(','), id => Game.Data.Effects.Get(id));
         }
 
         // Удары щитом игра сильно ослабляет. Луч и шар бьют сами по себе, а крик считается ударом щита.
@@ -216,7 +217,7 @@ namespace NecroWorld
             }
             if (beam == null)
             {
-                beams[__instance] = beam = new Beam { Start = Time.time, Power = power, Origin = new GameObject("NecroWorld beam").transform };
+                beams[__instance] = beam = new Beam { Start = Time.time, Power = power, Origin = new GameObject("NecroShields beam").transform };
                 beam.Origin.position = Center(__instance.sourceWeapon);
                 beam.Forward = power.Turns ? hero.Body.transform.forward : Aim(hero, beam.Origin.position);
                 beam.Origin.rotation = Quaternion.LookRotation(beam.Forward);

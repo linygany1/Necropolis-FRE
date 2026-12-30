@@ -4,6 +4,7 @@ using System.Reflection;
 using HarmonyLib;
 using HBS;
 using Necro;
+using NecroMods;
 using UnityEngine;
 
 namespace NecroWorld

@@ -7,6 +7,7 @@ using HBS.Nav;
 using HBS.Signaling;
 using Necro;
 using Necro.Signaling;
+using NecroMods;
 using UnityEngine;
 
 namespace NecroWorld

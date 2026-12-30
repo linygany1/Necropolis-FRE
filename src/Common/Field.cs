@@ -1,7 +1,7 @@
 using System.Reflection;
 using HarmonyLib;
 
-namespace NecroWorld
+namespace NecroMods
 {
     // Закрытое поле игры: прочитать и записать.
     class Field<TOwner, TValue>

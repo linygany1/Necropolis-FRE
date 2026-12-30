@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using Necro.UI;
+using NecroMods;
 using UnityEngine;
 
 namespace NecroWorld

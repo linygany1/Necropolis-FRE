@@ -205,7 +205,7 @@ namespace NecroWorld
 
             GUILayout.Label("Щиты Нагуалей (сразу в руку)", title);
             Grid(NagualShields, id => Give(hero, id));
-            if (Press("Зарядить щиты")) todo = Shields.Recharge;
+            if (Press("Зарядить щиты")) todo = ChargeShields;
         }
 
         void Fighters(Actor hero)
@@ -328,6 +328,13 @@ namespace NecroWorld
             if (mod == null) { Say("Мод посохов не установлен"); return; }
             object cooldowns = AccessTools.Field(type, "cooldowns").GetValue(mod);
             AccessTools.Method(cooldowns.GetType(), "Clear").Invoke(cooldowns, null);
+        }
+
+        void ChargeShields()
+        {
+            Type shields = AccessTools.TypeByName("NecroShields.Shields");
+            if (shields == null) { Say("Мод щитов не установлен"); return; }
+            AccessTools.Method(shields, "Recharge").Invoke(null, null);
         }
 
         void CoolDown()
