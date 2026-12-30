@@ -21,24 +21,26 @@ namespace NecroShields
             public int Attack, Heft;    // и сила его удара
             public Color Glow;          // цвет его пламени
             public float Beam;          // сколько горит луч
-            public bool Turns;          // луч обходит полный круг
         }
 
         static readonly Dictionary<string, Power> Powers = new Dictionary<string, Power>
         {
             { "NagualBuckler", new Power { Effects = "Shoot_NagualBeam", OnStrike = "Blast1", Heft = 2, Beam = 0.45f, Glow = new Color(0.15f, 2.6f, 2.1f, 2f) } },
             { "NagualSniperBuckler", new Power { Effects = "Shoot_NagualSniperBeam", OnStrike = "Blast1", Attack = 1, Heft = 5, Beam = 0.45f, Glow = new Color(3f, 1.4f, 0.05f, 2f) } },
-            { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 1f, Turns = true, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
+            { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 0.45f, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
             { "NagualHunterBuckler", new Power { Effects = "Shoot_NagualHunterBeam", OnStrike = "Blast1", Attack = 1, Heft = 2, Glow = new Color(0.4f, 2.6f, 0.1f, 2f) } },
-            { "NagualWailerBuckler", new Power { Effects = "Shoot_NagualWailBlast_Dmg,Shoot_NagualWailBlast_Push,FX_AoE8", Heft = 5, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
+            { "NagualWailerBuckler", new Power { Effects = Scream + "," + Shove, Heft = 5, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
         };
 
-        const string Scream = "Shoot_NagualWailBlast_Dmg";
+        const string Scream = "Shoot_NagualWailBlast_Dmg", Shove = "Shoot_NagualWailBlast_Push", PlainShove = "ShieldWailKnockback";
+        const string Wave = "FX_AoE2";
+        const float ScreamPower = 0.5f; // доля урона самого Нагуаля
+        const float ExtraShove = 8f;    // у Нагуаля толчок 10
+        const float ScreamReach = 5f, ScreamAngle = 35f, ScreamNear = 1.2f; // метры вперёд и градусы в каждую сторону
         const string Hand = "j_l_weapon", MoveSet = "ms-weapon-shield-buckler", Orb = "NagualHunterBeam";
         const float Cooldown = 10f;
         const float FlashTime = 0.6f, FadeTime = 0.25f;
-        const float SweepStep = 4f;     // градусов: на повороте луч не должен проскакивать мимо врагов между кадрами
-        const float SweepRange = 8f;    // такой длины луч у самого Нагуаля
+        const float BeamReach = 50f;
         const float OrbSpeed = 12f, OrbTurn = 200f; // метров и градусов в секунду. У Нагуаля шар ползёт, и толку от него было бы мало
         const float OrbSight = 20f;
 
@@ -53,7 +55,7 @@ namespace NecroShields
             public Transform Origin;
             public Vector3 Forward;
             public Power Power;
-            public float Start, Angle;
+            public float Start;
         }
 
         static readonly Field<Actor, ActionDef> Current = new Field<Actor, ActionDef>("currentAction");
@@ -61,25 +63,26 @@ namespace NecroShields
         static readonly Field<Laser, Transform> Source = new Field<Laser, Transform>("sourceTransform");
         static readonly Field<Laser, Vector3> Direction = new Field<Laser, Vector3>("direction");
         static readonly Field<Laser, Quaternion> StartRotation = new Field<Laser, Quaternion>("startRotation");
-        static readonly Field<Laser, float> Growth = new Field<Laser, float>("speed"), Repeat = new Field<Laser, float>("strikeInterval");
-        static readonly MethodInfo Touch = AccessTools.Method(typeof(WeaponBody), "OnEnter");
+        static readonly Field<Laser, float> Growth = new Field<Laser, float>("speed"), Repeat = new Field<Laser, float>("strikeInterval"),
+            Reach = new Field<Laser, float>("range");
         static readonly Field<WeaponBody, Rigidbody> Mass = new Field<WeaponBody, Rigidbody>("rigidBody");
 
         static readonly Dictionary<Actor, Hero> heroes = new Dictionary<Actor, Hero>();
         static readonly List<Actor> gone = new List<Actor>();
         static readonly Dictionary<Laser, Beam> beams = new Dictionary<Laser, Beam>();
         static readonly Dictionary<string, ActionDef> casts = new Dictionary<string, ActionDef>();
-        static int world, actors;
+        static int world;
+        static bool isStronger;
 
         public static void Patch(Harmony harmony)
         {
             Type me = typeof(Shields);
             world = 1 << LayerMask.NameToLayer("World");
-            actors = 1 << LayerMask.NameToLayer("Actor");
             harmony.Patch(AccessTools.Method(typeof(Actor), "_OnStrikeStart"), null, new HarmonyMethod(me, "StrikeStart"));
             harmony.Patch(AccessTools.Method(typeof(Laser), "LateUpdate"), new HarmonyMethod(me, "BeamBegin"), null, null, new HarmonyMethod(me, "BeamEnd"), null);
             harmony.Patch(AccessTools.Method(typeof(Laser), "OnSetStrike"), new HarmonyMethod(me, "BeamStays"));
             harmony.Patch(AccessTools.Method(typeof(Actor), "ApplyHitDamage"), new HarmonyMethod(me, "FullScream"));
+            harmony.Patch(AccessTools.Method(typeof(EffectContext), "ShouldAffect"), null, new HarmonyMethod(me, "OnlyInFront"));
             harmony.Patch(AccessTools.Method(typeof(TrackingProjectile), "LateUpdate"), new HarmonyMethod(me, "FlyOrb"));
         }
 
@@ -101,6 +104,7 @@ namespace NecroShields
         public static void Update()
         {
             DropSpentBeams();
+            if (!isStronger && Game.Data != null) Strengthen();
             if (!LazySingletonBehavior<ActorManager>.HasInstance) return;
             foreach (Actor actor in LazySingletonBehavior<ActorManager>.Instance.Actors)
             {
@@ -151,6 +155,8 @@ namespace NecroShields
             if (!__instance.IsLocalPlayer) return;
             ActionDef cast = Cast(shove, id, power);
             GameEffectManager.ApplyEffects(cast.triggerEffects, __instance, shield, cast, null, __instance.Position);
+            if (power.Effects.StartsWith(Scream)) // волна видна там же, где бьёт
+                GameEffectManager.ApplyEffects(Effects(Wave), __instance, shield, cast, null, __instance.Position + __instance.Body.transform.forward * ScreamReach * 0.5f);
             CameraShakeEmitter.DoShake(__instance.Position, power.Beam > 0f ? 0.4f : 0.7f);
             Debug.Log("[NecroShields] power " + id);
         }
@@ -182,7 +188,42 @@ namespace NecroShields
             if (context.effectDef == null || context.effectDef.id != Scream || !IsOurs(context.sourceWeapon, out power)) return;
             Necro.Data.Stats.StatCollection mods = context.sourceWeapon.ItemDef.passiveMods;
             float left = mods == null ? 1f : 1f - mods.GetValue(Stats.DiminishedDamage) / 100f;
-            if (left > 0f) damageScale /= left;
+            if (left > 0f) damageScale *= ScreamPower / left;
+        }
+
+        // Крик щита отбрасывает дальше, чем крик самого Нагуаля.
+        static void Strengthen()
+        {
+            isStronger = true;
+            EffectDef shove = Game.Data.Effects.Get(Shove);
+            GameEffectActorMethod usual = shove.actorMethod;
+            shove.actorMethod = delegate(EffectContext context, Actor actor)
+            {
+                usual(context, actor);
+                Power power;
+                if (context.sourceActor != null && IsOurs(context.sourceWeapon, out power))
+                    actor.AddVelocity(Vector3.ProjectOnPlane(actor.Position - context.sourcePoint, Vector3.up).normalized * ExtraShove);
+            };
+        }
+
+        // У Нагуаля крик расходится во все стороны, у щита только вперёд. Обычный толчок щитом к крику не добавляем, иначе враг улетает за комнату.
+        public static void OnlyInFront(EffectContext __instance, Actor candidate, ref bool __result)
+        {
+            Power power;
+            if (!__result || __instance.effectDef == null) return;
+            string effect = __instance.effectDef.id;
+            if (effect != Scream && effect != Shove && effect != PlainShove) return;
+            Actor hero = __instance.sourceActor;
+            if (hero == null || hero.Body == null || !IsOurs(__instance.sourceWeapon, out power)) return;
+            if (effect == PlainShove)
+            {
+                float ready;
+                __result = !Of(hero).Ready.TryGetValue(__instance.sourceWeapon.ItemDef.id, out ready) || Time.time < ready - Cooldown || Time.time > ready - Cooldown + 0.6f;
+                return;
+            }
+            Vector3 to = Vector3.ProjectOnPlane(candidate.Position - hero.Position, Vector3.up);
+            float gap = to.magnitude - candidate.Radius;
+            __result = gap < ScreamReach && (gap < ScreamNear ? Vector3.Angle(hero.Body.transform.forward, to) < 80f : Vector3.Angle(hero.Body.transform.forward, to) < ScreamAngle);
         }
 
         // ---- Луч
@@ -219,18 +260,15 @@ namespace NecroShields
             {
                 beams[__instance] = beam = new Beam { Start = Time.time, Power = power, Origin = new GameObject("NecroShields beam").transform };
                 beam.Origin.position = Center(__instance.sourceWeapon);
-                beam.Forward = power.Turns ? hero.Body.transform.forward : Aim(hero, beam.Origin.position);
+                beam.Forward = Aim(hero, beam.Origin.position);
                 beam.Origin.rotation = Quaternion.LookRotation(beam.Forward);
                 Source.Set(__instance, beam.Origin);
                 StartRotation.Set(__instance, beam.Origin.rotation);
-                if (power.Turns)
-                {
-                    // У Нагуаля этот луч вырастает почти за секунду. Здесь за секунду он обходит круг и задевает каждого один раз.
-                    Growth.Set(__instance, 200f);
-                    Repeat.Set(__instance, 0f);
-                }
+                // У красного Нагуаля луч короткий и вырастает почти за секунду. Здесь все лучи бьют сразу, далеко и один раз.
+                Growth.Set(__instance, Mathf.Max(Growth.Get(__instance), 100f));
+                Repeat.Set(__instance, 0f);
+                Reach.Set(__instance, Mathf.Max(Reach.Get(__instance), BeamReach));
             }
-            else if (power.Turns) Turn(__instance, beam, hero);
             else beam.Origin.position = Center(__instance.sourceWeapon);
             Direction.Set(__instance, beam.Forward);
             __state = StateTag.GetValue(hero);
@@ -248,27 +286,6 @@ namespace NecroShields
             foreach (MeshRenderer r in shield.GetComponentsInChildren<MeshRenderer>())
                 if (r.sharedMaterial != null) return r.bounds.center;
             return shield.transform.position;
-        }
-
-        static void Turn(Laser laser, Beam beam, Actor hero)
-        {
-            Vector3 middle = hero.Position + Vector3.up * hero.Height * 0.55f;
-            float to = 360f * Mathf.Clamp01((Time.time - beam.Start) / beam.Power.Beam);
-            Vector3 first = Quaternion.AngleAxis(-beam.Angle, Vector3.up) * beam.Forward;
-            for (float a = beam.Angle + SweepStep; a < to; a += SweepStep) Cut(laser, middle, Quaternion.AngleAxis(a, Vector3.up) * first);
-            beam.Angle = to;
-            beam.Forward = Quaternion.AngleAxis(to, Vector3.up) * first;
-            beam.Origin.position = middle + beam.Forward * 0.5f;
-            beam.Origin.rotation = Quaternion.LookRotation(beam.Forward);
-            // В таблице у луча своя скорость поворота вместе с тем, кто его держит. Здесь направление задаём сами.
-            StartRotation.Set(laser, beam.Origin.rotation);
-        }
-
-        static void Cut(Laser laser, Vector3 from, Vector3 way)
-        {
-            RaycastHit wall;
-            float far = Physics.Raycast(from, way, out wall, SweepRange, world) ? wall.distance : SweepRange;
-            foreach (RaycastHit hit in Physics.RaycastAll(from, way, far, actors)) Touch.Invoke(laser, new object[] { hit.collider });
         }
 
         // В захваченную цель, иначе в ближайшего врага впереди, иначе туда, куда смотрит камера.

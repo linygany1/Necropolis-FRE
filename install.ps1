@@ -59,7 +59,7 @@ function Remove-OldMod {
 $bep     = Join-Path $Game 'BepInEx'
 $plugins = Join-Path $bep 'plugins'
 $marker  = Join-Path $bep 'installed-by-necro-mods.txt'
-$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroWorld = 'Кулаки, двери и Химик'; NecroShields = 'Щиты Нагуалей' }
+$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroWorld = 'Кулаки, двери и Химик'; NecroShields = 'Щиты Нагуалей'; NecroMerchant = 'Торговец Старик' }
 
 # Проверяем всё нужное до первого изменения в игре.
 $zip = Get-ChildItem -Path (Join-Path $PSScriptRoot 'bepinex\BepInEx_win_x86_*.zip') -ErrorAction SilentlyContinue | Select-Object -First 1

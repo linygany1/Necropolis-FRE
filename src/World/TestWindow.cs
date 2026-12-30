@@ -34,8 +34,8 @@ namespace NecroWorld
         static readonly string[,] NagualShields =
         {
             { "Бирюзовый: луч", "NagualBuckler" }, { "Золотой: сильный луч", "NagualSniperBuckler" },
-            { "Красный: луч по кругу", "NagualSpinnerBuckler" }, { "Зелёный: шар", "NagualHunterBuckler" },
-            { "Фиолетовый: крик", "NagualWailerBuckler" }
+            { "Красный: мощный луч", "NagualSpinnerBuckler" }, { "Зелёный: шар", "NagualHunterBuckler" },
+            { "Фиолетовый: крик вперёд", "NagualWailerBuckler" }
         };
         static readonly string[,] Enemies =
         {
@@ -51,7 +51,7 @@ namespace NecroWorld
         static readonly string[] Hands = { "j_r_weapon", "j_l_weapon" };
 
         const string Upgrade = "Restoration_Upgrade", Gem = "Gem1";
-        const string Door = "pf-interactables-door_tall", Shop = "ab-chemist-shop";
+        const string Door = "pf-interactables-door_tall", Shop = "ab-chemist-shop", OldMan = "ab-dorman-store";
         const float KillRadius = 50f;
         const float Width = 1240f, Height = 710f; // в точках экрана высотой 1080
 
@@ -200,7 +200,10 @@ namespace NecroWorld
             GUILayout.EndHorizontal();
 
             GUILayout.Label("Лавка", title);
-            if (Press("Поставить лавку Химика")) todo = delegate { Put(hero, Shop, 5f); };
+            GUILayout.BeginHorizontal();
+            if (Press("Поставить Химика")) todo = delegate { Put(hero, Shop, 5f); };
+            if (Press("Поставить Старика")) todo = delegate { Put(hero, OldMan, 4f); };
+            GUILayout.EndHorizontal();
             if (Press("Убрать поставленное (" + placed.Count + ")")) todo = RemovePlaced;
 
             GUILayout.Label("Щиты Нагуалей (сразу в руку)", title);

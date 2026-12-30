@@ -59,7 +59,7 @@ function Remove-OldMod {
 $bep     = Join-Path $Game 'BepInEx'
 $plugins = Join-Path $bep 'plugins'
 $marker  = Join-Path $bep 'installed-by-necro-mods.txt'
-$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroWorld = 'Кулаки, двери и Химик'; NecroShields = 'Щиты Нагуалей' }
+$names   = [ordered]@{ NecroStaffs = 'Посохи'; NecroCrossbows = 'Арбалеты'; NecroStamina = 'Запас сил'; NecroWorld = 'Кулаки, двери и Химик'; NecroShields = 'Щиты Нагуалей'; NecroMerchant = 'Торговец Старик' }
 
 Remove-OldMod
 foreach ($n in $names.Keys) {
