@@ -20,6 +20,8 @@ namespace NecroWorld
             Fists.Patch(harmony);
             Doors.Patch(harmony, this);
             BrazenHead.Patch(harmony, this);
+            Shields.Patch(harmony);
+            Speech.Patch(harmony, this);
             TestWindow.Patch(harmony);
             TestWindow.Key = Config.Bind("Keys", "TestWindow", KeyCode.F4, "Открыть окно проверки модов").Value;
             gameObject.AddComponent<TestWindow>();
@@ -40,6 +42,7 @@ namespace NecroWorld
                 Fists.Update();
                 Doors.Update();
                 BrazenHead.Update();
+                Shields.Update();
             }
             catch (Exception e) { Debug.LogError("[NecroWorld] " + e); }
         }

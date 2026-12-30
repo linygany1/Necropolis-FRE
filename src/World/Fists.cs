@@ -10,6 +10,7 @@ namespace NecroWorld
 {
     // Бой голыми руками. Оружия в руке нет, в инвентаре и в сохранении тоже пусто, но удару в игре обязательно
     // нужен предмет. Поэтому к руке героя прикрепляется невидимый кинжал, а для толчка невидимый щит.
+    // Толкать пустой левой рукой можно и с оружием в правой.
     // Игра узнаёт о них только в момент удара.
     public static class Fists
     {
@@ -158,7 +159,7 @@ namespace NecroWorld
                 h.RightFree = !busy && IsEmpty(inv, RightHand) ? h.RightFree + Time.deltaTime : 0f;
                 h.LeftFree = !busy && IsEmpty(inv, LeftHand) ? h.LeftFree + Time.deltaTime : 0f;
                 Hold(actor, ref h.Fist, h.RightFree > Delay, FistItem);
-                Hold(actor, ref h.Shove, h.RightFree > Delay && h.LeftFree > Delay, ShoveItem);
+                Hold(actor, ref h.Shove, h.LeftFree > Delay, ShoveItem);
             }
             foreach (KeyValuePair<Actor, Hands> p in heroes)
                 if (p.Key == null || !p.Key.gameObject.activeInHierarchy) gone.Add(p.Key);
@@ -226,7 +227,7 @@ namespace NecroWorld
             if (right) h.RightFree = 0f;
             if (left) h.LeftFree = 0f;
             if (right && h.Fist != null) { h.Fist.Drop(); h.Fist = null; }
-            if ((right || left) && h.Shove != null) { h.Shove.Drop(); h.Shove = null; }
+            if (left && h.Shove != null) { h.Shove.Drop(); h.Shove = null; }
         }
 
         public static void ItemForAction(Inventory __instance, ActionDef actionDef, ref Equippable __result)
@@ -247,7 +248,7 @@ namespace NecroWorld
             if (fist != null) __result = fist;
         }
 
-        // Кулаками только лёгкие удары с земли. Обе кнопки левой руки, если руки пусты, это толчок.
+        // Кулаками только лёгкие удары с земли. Обе кнопки левой руки, если она пуста, это толчок.
         public static void ChooseAction(Actor __instance, ActionDef.IntentType intent, ref ActionDef __result)
         {
             Hands h = Of(__instance);

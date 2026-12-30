@@ -485,6 +485,13 @@ namespace NecroStaffs
         static readonly System.Reflection.FieldInfo LightRange = typeof(NecroLight).GetField("m_Range",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
         readonly List<Color> lightColors = new List<Color>();
+        // Рукоять внутри полая, и сквозь погасший кристалл это видно. Поэтому, пока посох разряжен,
+        // под призрачным слоем лежит непрозрачный кристалл.
+        static readonly Color CoreDim = new Color(0.16f, 0.2f, 0.15f, 1f), CoreLit = new Color(0.62f, 0.75f, 0.52f, 1f);
+        static Material core;
+        readonly List<Renderer> crystals = new List<Renderer>();
+        readonly List<Material[]> hollow = new List<Material[]>(), solid = new List<Material[]>();
+        bool isSolid;
         bool ghost, lantern;
         WeaponBody held;
 
@@ -493,6 +500,7 @@ namespace NecroStaffs
             if (held == weapon && (weapon != null || (object)held == null)) return;
             lantern = false;
             Set(1f); // отпущенный посох снова светит как обычно
+            crystals.Clear(); hollow.Clear(); solid.Clear();
             renderers.Clear(); colors.Clear(); lights.Clear(); intensities.Clear(); ranges.Clear(); lightColors.Clear();
             held = weapon;
             ghost = weapon != null && weapon.ItemDef.id == GhostStaff;
@@ -507,6 +515,7 @@ namespace NecroStaffs
                 Color c = m.GetColor("_EmissionColor");
                 renderers.Add(r);
                 colors.Add(c.maxColorComponent > 0.01f ? c : Fallback);
+                if (ghost) AddCrystal(r);
             }
             if (LightIntensity == null) return;
             foreach (NecroLight l in weapon.GetComponentsInChildren<NecroLight>(true))
@@ -518,8 +527,36 @@ namespace NecroStaffs
             }
         }
 
+        // Собственный материал посоха кристалл не рисует, его видно только благодаря призрачному слою.
+        // Обычный непрозрачный материал между ними и закрывает нутро рукояти.
+        void AddCrystal(Renderer r)
+        {
+            Material[] own = r.sharedMaterials;
+            if (own.Length != 2 || own[1] == null || !own[1].HasProperty("_overlayColor")) return;
+            if (core == null)
+            {
+                Shader plain = Shader.Find("Standard");
+                if (plain == null) return;
+                core = new Material(plain);
+                core.SetFloat("_Glossiness", 0.15f);
+            }
+            crystals.Add(r);
+            hollow.Add(own);
+            solid.Add(new[] { own[0], core, own[1] });
+        }
+
+        void Fill(bool on, float light)
+        {
+            if (on) core.color = Color.Lerp(CoreDim, CoreLit, light);
+            if (on == isSolid) return;
+            isSolid = on;
+            for (int i = 0; i < crystals.Count; i++)
+                if (crystals[i] != null) crystals[i].sharedMaterials = on ? solid[i] : hollow[i];
+        }
+
         public void Set(float k, float lamp = 0f, float blink = 0f)
         {
+            if (crystals.Count > 0) Fill(k < 1f, Mathf.Max(k, blink));
             for (int i = 0; i < renderers.Count; i++)
             {
                 if (renderers[i] == null) continue;

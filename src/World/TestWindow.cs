@@ -31,20 +31,29 @@ namespace NecroWorld
             { "Призрачный", "GhostMagicCrossbow" }, { "Гриневый", "GrineMagicCrossbow" },
             { "Огнемёт", "Flameburster" }, { "Мортира", "Mortar" }
         };
+        static readonly string[,] NagualShields =
+        {
+            { "Бирюзовый: луч", "NagualBuckler" }, { "Золотой: сильный луч", "NagualSniperBuckler" },
+            { "Красный: луч по кругу", "NagualSpinnerBuckler" }, { "Зелёный: шар", "NagualHunterBuckler" },
+            { "Фиолетовый: крик", "NagualWailerBuckler" }
+        };
         static readonly string[,] Enemies =
         {
             { "Маг с синим посохом", "ShellMageNormal" }, { "Маг с красным", "ShellMageBlaster" },
             { "Маг с золотым", "ShellMageTeleporter" }, { "Маг с призрачным", "ShellMageSummoner" },
             { "Тенерождённый-строитель", "ShadowBornBuilder" }, { "Тенерождённый-прыгун", "ShadowBornJumper" },
-            { "Скелет (слабый)", "SkeletonGuard" }, { "Заводной Рыцарь", "ClockworkKnightSoldier" }
+            { "Скелет (слабый)", "SkeletonGuard" }, { "Заводной Рыцарь", "ClockworkKnightSoldier" },
+            { "Рыцарь Death's Eye", "DeathEyeClockworkKnight" }, { "Нагуаль бирюзовый", "NagualNormal" },
+            { "Нагуаль золотой", "NagualSniper" }, { "Нагуаль красный", "NagualSpinner" },
+            { "Нагуаль зелёный", "NagualHunter" }, { "Нагуаль фиолетовый", "NagualWailer" }
         };
-        static readonly string[] Answers = { "1. Первый ответ", "2. Раздражён", "3. Три рыцаря", "4. Луч из глаза" };
+        static readonly string[] Answers = { "1. Первый ответ", "2. Раздражён", "3. Три рыцаря", "4. Луч из глаза", "5. Смертельный луч", "Рыцари Death's Eye" };
         static readonly string[] Hands = { "j_r_weapon", "j_l_weapon" };
 
         const string Upgrade = "Restoration_Upgrade", Gem = "Gem1";
         const string Door = "pf-interactables-door_tall", Shop = "ab-chemist-shop";
         const float KillRadius = 50f;
-        const float Width = 1240f, Height = 630f; // в точках экрана высотой 1080
+        const float Width = 1240f, Height = 710f; // в точках экрана высотой 1080
 
         static readonly Field<Actor, BasicCreatureAI> Mind = new Field<Actor, BasicCreatureAI>("thisAI");
 
@@ -193,6 +202,10 @@ namespace NecroWorld
             GUILayout.Label("Лавка", title);
             if (Press("Поставить лавку Химика")) todo = delegate { Put(hero, Shop, 5f); };
             if (Press("Убрать поставленное (" + placed.Count + ")")) todo = RemovePlaced;
+
+            GUILayout.Label("Щиты Нагуалей (сразу в руку)", title);
+            Grid(NagualShields, id => Give(hero, id));
+            if (Press("Зарядить щиты")) todo = Shields.Recharge;
         }
 
         void Fighters(Actor hero)
@@ -200,20 +213,22 @@ namespace NecroWorld
             GUILayout.Label("Медноголовый", title);
             float far = BrazenHead.Distance(hero);
             GUILayout.Label(far < 0f ? "Рядом его нет. Он стоит в стартовой комнате и под безопасными комнатами."
-                : "До него " + Mathf.RoundToInt(far) + " м. Обычные удары по нему тоже считаются.", text);
+                : "До него " + Mathf.RoundToInt(far) + " м. Обычные удары по нему тоже считаются, но не чаще раза в 3 секунды. Кнопки ниже действуют сразу.", text);
             GUI.enabled = far >= 0f && IsHost;
             for (int i = 0; i < Answers.Length; i += 2)
             {
                 GUILayout.BeginHorizontal();
-                for (int k = i; k < i + 2; k++)
+                for (int k = i; k < i + 2 && k < Answers.Length; k++)
                 {
-                    int stage = k;
-                    if (Press(Answers[k])) todo = delegate { isOpen = false; BrazenHead.Provoke(hero, stage); };
+                    // Последняя кнопка: четвёртый ответ, когда его доводят до луча уже в третий раз.
+                    int stage = k < 5 ? k : 3, peaks = k < 5 ? 0 : 2;
+                    if (Press(Answers[k])) todo = delegate { isOpen = false; BrazenHead.Provoke(hero, stage, peaks); };
                 }
                 GUILayout.EndHorizontal();
             }
             GUILayout.BeginHorizontal();
             if (Press("Подойти к нему")) todo = delegate { BrazenHead.Approach(hero); };
+            if (Press("Прошла минута")) todo = delegate { BrazenHead.Wait(hero); };
             if (Press("Успокоить")) todo = delegate { BrazenHead.Calmly(hero); };
             GUILayout.EndHorizontal();
             GUI.enabled = true;
