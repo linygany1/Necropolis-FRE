@@ -243,7 +243,7 @@ namespace NecroWorld
                 for (int k = i; k < i + 2 && k < Answers.Length; k++)
                 {
                     // Последняя кнопка: четвёртый ответ, когда его доводят до луча уже в третий раз.
-                    int stage = k < 5 ? k : 3, peaks = k < 5 ? 0 : 2;
+                    int stage = k < 5 ? k : 2, peaks = k < 5 ? 0 : 2;
                     if (Press(Answers[k])) todo = delegate { isOpen = false; BrazenHead.Provoke(hero, stage, peaks); };
                 }
                 GUILayout.EndHorizontal();

@@ -17,21 +17,11 @@ namespace NecroWorld
     // Медноголовый стоит внутри невидимого куба, и всё, чем его бьют, попадает в стенку этого куба.
     // Стенка и сообщает об атаке. Дальше он терпит всё меньше: две реплики, три рыцаря, луч из глаза, а на пятый раз
     // смертельный луч, и снова сначала. Если его не трогать, он понемногу успокаивается.
-    // Тот, кто раз за разом доводит его до луча и ждёт, пока он остынет, на третий раз получит рыцарей со смертельным
-    // глазом, а на четвёртый сразу смертельный луч.
+    // Тот, кто раз за разом доводит его до рыцарей и ждёт, пока он остынет, на третий раз получит рыцарей со смертельным
+    // глазом, а на четвёртый сразу смертельный луч. Лучи бьют по всем игрокам, кто бы его ни злил.
     // Считает атаки и призывает рыцарей только хозяин игры, луч каждый участник рисует у себя сам.
     public static class BrazenHead
     {
-        static readonly string[][] Lines =
-        {
-            new[] { "Что?", "Что это было?", "Ты это случайно?", "Щекотно", "Осторожнее" },
-            new[] { "Хватит", "Прекрати", "Предупреждаю", "Не делай так больше" },
-            new[] { "Я предупреждал", "Я сказал ХВАТИТ", "На, поиграй немного", "Надо преподать тебе урок", "Не зли меня" },
-            new[] { "Ну что же, я пытался тебя остановить", "Ты наказан.", "Уймись.", "Сидеть." },
-            new[] { "..." }
-        };
-        static readonly string[] Taunts = { "Возомнил себя умным?", "Думаешь, такой хитрый?", "Усложним задачу", "Балуешься?" };
-
         const float Calm = 5f;          // столько он не замечает новых атак после каждого ответа
         const float Cooling = 15f;      // если столько его не трогать, злость убавляется на один шаг
         const float BombRadius = 1.5f;  // бомба, взорвавшаяся не дальше этого от стенки, тоже атака
@@ -58,12 +48,11 @@ namespace NecroWorld
             public BrazenHeadActor Actor;
             public Collider Wall;
             public int Stage;       // сколько раз он уже ответил
-            public int Peaks;       // сколько раз его доводили до четвёртого ответа, с последнего смертельного луча
+            public int Peaks;       // сколько раз его доводили до рыцарей, с последнего смертельного луча
             public float Ready;     // раньше этого времени новых атак не замечает
             public float Touched;   // когда его трогали в последний раз, замечено это или нет
             public bool IsRed;
             public Pieces Pieces;
-            public string Said;
             public readonly List<Actor> Attackers = new List<Actor>();
         }
 
@@ -104,6 +93,8 @@ namespace NecroWorld
             harmony.Patch(AccessTools.Method(typeof(WeaponBody), "OnEnter"), new HarmonyMethod(me, "WeaponTouch"));
             harmony.Patch(AccessTools.Method(typeof(Projectile), "Hit"), new HarmonyMethod(me, "BombBurst"));
             harmony.Patch(AccessTools.Method(typeof(Actor), "Receive"), new HarmonyMethod(me, "Receive"));
+            harmony.Patch(AccessTools.Method(typeof(Actor), "DropLoot"), new HarmonyMethod(me, "LootBegin"), null, null, new HarmonyMethod(me, "LootEnd"), null);
+            harmony.Patch(AccessTools.Method(typeof(DataManager), "CreateItemsFromTables"), null, new HarmonyMethod(me, "NoWeapons"));
         }
 
         public static void Update()
@@ -137,6 +128,13 @@ namespace NecroWorld
             Debug.Log("[NecroWorld] brazen head cooled down to " + head.Stage);
         }
 
+        static Actor[] Players()
+        {
+            List<Actor> players = new List<Actor>();
+            foreach (Actor a in LazySingletonBehavior<ActorManager>.Instance.Actors) if (a != null && a.IsPlayer && a.IsAlive && a.Body != null) players.Add(a);
+            return players.ToArray();
+        }
+
         static Actor AnyPlayer()
         {
             foreach (Actor a in LazySingletonBehavior<ActorManager>.Instance.Actors) if (a != null && a.IsPlayer) return a;
@@ -150,6 +148,7 @@ namespace NecroWorld
         static void Look()
         {
             for (int i = heads.Count - 1; i >= 0; i--) if (heads[i].Actor == null) heads.RemoveAt(i);
+            if (summoned.Count > 0) summoned.RemoveWhere(k => k == null);
             if (!LazySingletonBehavior<EnemyDirector>.HasInstance) return;
             foreach (BrazenHeadActor actor in LazySingletonBehavior<EnemyDirector>.Instance.bhActorList)
             {
@@ -207,24 +206,22 @@ namespace NecroWorld
             if (head.Actor == null || attacker == null) return;
             head.Touched = Time.time;
             bool calm = Time.time < head.Ready;
-            // Кто бил, пока он ещё терпит, тоже получит луч.
+            // На тех, кто бил, пойдут рыцари.
             if ((!calm || head.Stage > 0) && !head.Attackers.Contains(attacker)) head.Attackers.Add(attacker);
             if (calm) return;
             head.Ready = Time.time + Calm;
             int answer = head.Stage + 1;
-            if (answer == 4 && ++head.Peaks > 3) answer = 5;
-            bool tricked = answer == 4 && head.Peaks == 3;
+            if (answer == 3 && ++head.Peaks > 3) answer = 5;
+            bool tricked = answer == 3 && head.Peaks == 3;
             if (answer == 5) head.Peaks = 0;
-            head.Stage = answer % Lines.Length;
-            Say(head, tricked ? Taunts : Lines[answer - 1]);
+            head.Stage = answer % Phrases.Answers.Length;
+            Phrases.Say(tricked ? Phrases.Taunts : Phrases.Answers[answer - 1], attacker);
             Debug.Log("[NecroWorld] brazen head attacked, answer " + answer + ", peaks " + head.Peaks + ", attackers " + head.Attackers.Count);
             SetMood(head, attacker, MoodAfter(answer));
-            if (answer == 3 || tricked) runner.StartCoroutine(Knights(tricked ? EyeKnightId : KnightId, attacker, head.Attackers.ToArray()));
+            if (answer == 3) runner.StartCoroutine(Knights(tricked ? EyeKnightId : KnightId, attacker, head.Attackers.ToArray()));
             if (answer < 4) return;
-            // После луча счёт обидчиков начинается заново: смертельный получит тот, кто не унялся.
-            Actor[] targets = head.Attackers.ToArray();
             head.Attackers.Clear();
-            if (tricked) return; // вместо луча рыцари
+            Actor[] targets = Players();
             bool deadly = answer == 5;
             float shots = targets.Length * (AimTime + ShotTime + NextShot);
             if (deadly)
@@ -235,17 +232,6 @@ namespace NecroWorld
             }
             else head.Ready = Time.time + shots + Calm;
             runner.StartCoroutine(Punish(head, targets, deadly));
-        }
-
-        public static bool IsOwn(string line) { return Array.IndexOf(Taunts, line) >= 0 || Array.Exists(Lines, stage => Array.IndexOf(stage, line) >= 0); }
-
-        static void Say(Head head, string[] lines)
-        {
-            string line;
-            do line = lines[UnityEngine.Random.Range(0, lines.Length)]; while (line == head.Said && lines.Length > 1);
-            head.Said = line;
-            // Такого ключа в таблице фраз нет, и игра показывает сам текст, со звуком его голоса и у всех участников.
-            LazySingletonBehavior<GameDirector>.Instance.StartBrazenHeadConvo(line, true, true);
         }
 
         static void SetMood(Head head, Actor about, char mood)
@@ -348,8 +334,28 @@ namespace NecroWorld
             }
         }
 
+        // Из призванных рыцарей выпадает всё, кроме оружия. Иначе Медноголового злили бы ради мечей.
+        static readonly HashSet<Actor> summoned = new HashSet<Actor>();
+        static bool isUnarmed;
+
+        public static void LootBegin(Actor __instance) { isUnarmed = summoned.Remove(__instance); }
+
+        public static Exception LootEnd(Exception __exception)
+        {
+            isUnarmed = false;
+            return __exception;
+        }
+
+        public static void NoWeapons(List<Item> __result)
+        {
+            if (!isUnarmed || __result == null) return;
+            int taken = __result.RemoveAll(i => i.def != null && (i.def.kind == ItemDef.Kind.Weapon || i.def.kind == ItemDef.Kind.Ranged || i.def.kind == ItemDef.Kind.Shield));
+            Debug.Log("[NecroWorld] summoned knight dropped no weapon, removed " + taken);
+        }
+
         static IEnumerator Enter(Actor knight, Actor target)
         {
+            if (knight != null) summoned.Add(knight);
             float end = Time.time + 10f;
             while (knight != null && (knight.Body == null || Mind.Get(knight) == null) && Time.time < end) yield return null;
             if (knight == null || knight.Body == null) yield break;
@@ -480,8 +486,10 @@ namespace NecroWorld
             {
                 if (head.Actor == null) yield break;
                 if (target == null || !target.IsAlive || target.Body == null) continue;
-                Send(target, deadly ? Kill : Shoot, null, 0);
-                runner.StartCoroutine(Beam(head.Actor, target, deadly));
+                // Игрок может быть далеко, где самой головы у него нет, поэтому место глаза сообщаем.
+                Vector3 eye = Eye(head.Actor).position;
+                Send(target, deadly ? Kill : Shoot, s => s.PutVector3(eye), Serialization.STORAGE_SPACE_VECTOR3);
+                runner.StartCoroutine(Beam(head.Actor, eye, target, deadly));
                 yield return new WaitForSeconds(AimTime + ShotTime + NextShot);
             }
             if (!deadly) yield break; // злость остаётся, пока он не остынет
@@ -489,7 +497,7 @@ namespace NecroWorld
             if (head.Actor != null) SetMood(head, AnyPlayer(), MoodAfter(head.Stage));
         }
 
-        static IEnumerator Beam(BrazenHeadActor head, Actor target, bool deadly)
+        static IEnumerator Beam(BrazenHeadActor head, Vector3 from, Actor target, bool deadly)
         {
             Item item = new Item(NecroMods.Game.Data.Items.Get(BeamItem));
             GameObject beam = null;
@@ -506,7 +514,7 @@ namespace NecroWorld
             LineRenderer line = null;
             GameObject flash = null;
             FXGroup group = null;
-            Transform eye = Eye(head);
+            Transform eye = head == null ? null : Eye(head);
             if (beam != null)
             {
                 Laser laser = beam.GetComponent<Laser>();
@@ -516,7 +524,7 @@ namespace NecroWorld
                 group = beam.GetComponentInChildren<FXGroup>(true);
                 if (deadly && line != null && line.sharedMaterial != null && line.sharedMaterial.HasProperty("_Color")) line.material.SetColor("_Color", RedBeam);
                 beam.name = "NecroWorld beam";
-                beam.transform.position = eye.position;
+                beam.transform.position = from;
                 beam.SetActive(true);
                 if (group != null) group.Play(false);
             }
@@ -526,18 +534,19 @@ namespace NecroWorld
             for (float t = 0f; t < AimTime + ShotTime; t += Time.deltaTime)
             {
                 if (target != null && target.Body != null) aim = Chest(target);
-                if (line != null && eye != null)
+                if (eye != null) from = eye.position;
+                if (line != null)
                 {
                     float width = t < AimTime ? AimWidth * (1f + t / AimTime) : (deadly ? DeadlyWidth : ShotWidth) * Mathf.Clamp01((AimTime + ShotTime - t) / (ShotTime * 0.5f));
                     line.enabled = true;
                     line.SetWidth(width, width);
-                    line.SetPosition(0, eye.position);
+                    line.SetPosition(0, from);
                     line.SetPosition(1, aim);
                 }
                 if (!struck && t >= AimTime)
                 {
                     struck = true;
-                    Strike(eye == null ? aim : eye.position, target, aim, flash, deadly);
+                    Strike(from, target, aim, flash, deadly);
                 }
                 yield return null;
             }
@@ -622,7 +631,12 @@ namespace NecroWorld
                 runner.StartCoroutine(GlowAt(place));
             }
             else if (kind == Wrath && head != null) runner.StartCoroutine(Rage(head));
-            else if ((kind == Shoot || kind == Kill) && head != null && __instance.Body != null) runner.StartCoroutine(Beam(head.Actor, __instance, kind == Kill));
+            else if (kind == Shoot || kind == Kill)
+            {
+                Vector3 eye = stream.GetVector3();
+                if (head != null && (Eye(head.Actor).position - eye).sqrMagnitude > 25f) head = null; // это другая голова
+                if (__instance.Body != null) runner.StartCoroutine(Beam(head == null ? null : head.Actor, eye, __instance, kind == Kill));
+            }
             return false;
         }
     }

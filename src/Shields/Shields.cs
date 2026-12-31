@@ -30,11 +30,11 @@ namespace NecroShields
             { "NagualSniperBuckler", new Power { Effects = "Shoot_NagualSniperBeam", OnStrike = "Blast1", Attack = 1, Heft = 5, Beam = 0.45f, Glow = new Color(3f, 1.4f, 0.05f, 2f) } },
             { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 0.45f, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
             { "NagualHunterBuckler", new Power { Effects = "Shoot_NagualHunterBeam", OnStrike = "Blast1", Attack = 1, Heft = 2, Glow = new Color(0.4f, 2.6f, 0.1f, 2f) } },
-            { "NagualWailerBuckler", new Power { Effects = Boost + "," + Wave, Cooldown = 180f, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
+            { "NagualWailerBuckler", new Power { Effects = Boost + "," + Push, Cooldown = 180f, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
         };
 
         const string Boost = "Shoot_NagualWailWave"; // им фиолетовый Нагуаль усиливает своих: скорость и сила удара на 7 секунд
-        const string Wave = "FX_AoE2";
+        const string Push = "Shoot_NagualWailBlast_Push"; // а этим отбрасывает врагов вокруг себя
         const string Hand = "j_l_weapon", MoveSet = "ms-weapon-shield-buckler", Orb = "NagualHunterBeam";
         const float FlashTime = 0.6f, FadeTime = 0.25f;
         const float BeamReach = 50f;
@@ -78,6 +78,7 @@ namespace NecroShields
             harmony.Patch(AccessTools.Method(typeof(Laser), "LateUpdate"), new HarmonyMethod(me, "BeamBegin"), null, null, new HarmonyMethod(me, "BeamEnd"), null);
             harmony.Patch(AccessTools.Method(typeof(Laser), "OnSetStrike"), new HarmonyMethod(me, "BeamStays"));
             harmony.Patch(AccessTools.Method(typeof(EffectContext), "ShouldAffect"), null, new HarmonyMethod(me, "OnlyHero"));
+            harmony.Patch(AccessTools.Method(typeof(GameEffectManager), "ExecuteEffect"), new HarmonyMethod(me, "NoShockwave"));
             harmony.Patch(AccessTools.Method(typeof(TrackingProjectile), "LateUpdate"), new HarmonyMethod(me, "FlyOrb"));
         }
 
@@ -180,6 +181,20 @@ namespace NecroShields
             if (__instance.effectDef == null || __instance.effectDef.id != Boost || !IsOurs(__instance.sourceWeapon, out power)) return;
             Actor hero = __instance.sourceActor;
             if (hero != null && hero.IsPlayer) __result = candidate == hero;
+        }
+
+        // Громила и Чародей толкают щитом с ударной волной, да и у самого щита есть слабый толчок. Вместе с толчком Нагуаля они лишние.
+        public static bool NoShockwave(EffectContext context)
+        {
+            Actor hero = context.sourceActor;
+            Power power;
+            if (hero == null || !hero.IsPlayer || context.effectDef == null || !IsOurs(context.sourceWeapon, out power) || !power.Effects.Contains(Push)) return true;
+            string effect = context.effectDef.id;
+            if (effect != "ShieldWailKnockback" && !effect.StartsWith("Blast") && !effect.StartsWith("WFX_AoE")) return true;
+            float ready;
+            if (!Of(hero).Ready.TryGetValue(context.sourceWeapon.ItemDef.id, out ready)) return false;
+            float passed = Time.time - (ready - power.Cooldown);
+            return passed > 0.8f && Time.time < ready;
         }
 
         // ---- Луч

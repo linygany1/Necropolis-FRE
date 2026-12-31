@@ -38,7 +38,7 @@ namespace NecroWorld
         // Новая фраза перебивает прежнюю: даём прежней погаснуть, а не пропасть.
         public static bool BeforeSay(SpeechWidget __instance, string text, bool interrupt, AudioState_ActiveSpeaker nextSpeaker, float expirationTime, float speed)
         {
-            if (!interrupt || !BrazenHead.IsOwn(text) || Routine.Get(__instance) == null || Group.Get(__instance).alpha < 0.05f) return true;
+            if (!interrupt || !Phrases.IsOwn(text) || Routine.Get(__instance) == null || Group.Get(__instance).alpha < 0.05f) return true;
             runner.StartCoroutine(Replace(__instance, () => __instance.SayText(text, true, nextSpeaker, expirationTime, speed)));
             return false;
         }

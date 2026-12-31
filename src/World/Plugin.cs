@@ -19,6 +19,7 @@ namespace NecroWorld
             Harmony harmony = new Harmony(Info.Metadata.GUID);
             BrazenHead.Patch(harmony, this);
             Speech.Patch(harmony, this);
+            Phrases.Patch(harmony, this);
             TestWindow.Patch(harmony);
             TestWindow.Key = Config.Bind("Keys", "TestWindow", KeyCode.F4, "Открыть окно проверки модов").Value;
             gameObject.AddComponent<TestWindow>();
