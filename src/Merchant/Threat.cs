@@ -4,13 +4,15 @@ using UnityEngine;
 
 namespace NecroMerchant
 {
-    // Старик грозит посохом. Такого движения в игре нет, поэтому после обычной анимации мод сам ставит спину, руку и посох.
+    // Старик отмахивается посохом от обидчика. Такого движения в игре нет, поэтому после обычной анимации мод сам ставит спину, руку и посох.
     class Threat
     {
-        const float RaiseTime = 0.3f;
-        const float Lift = 0.42f, Reach = 0.12f;    // насколько поднять руку и вынести её вперёд, в метрах
-        const float Swing = 26f, Tilt = 12f;        // на сколько градусов качается посох и в какую сторону наклонён
-        const float Shakes = 2.6f;                  // взмахов в секунду
+        const float RaiseTime = 0.45f;
+        const float Lift = 0.3f, Reach = 0.28f;     // насколько поднять руку и вынести её вперёд, в метрах
+        const float Sweep = 0.24f;                  // и на сколько она ходит в стороны
+        const float Swing = 58f, Tilt = 48f;        // на сколько градусов посох ходит в стороны и насколько наклонён к обидчику
+        const float Lean = 16f;                     // насколько вместе с ним поворачивается грудь
+        const float Shakes = 1.25f;                 // взмахов туда и обратно в секунду
         const float Turn = 55f;                     // дальше этого не оборачивается
 
         readonly Actor man, attacker;
@@ -69,13 +71,13 @@ namespace NecroMerchant
             }
             spine.rotation = Quaternion.AngleAxis(yaw * weight, Vector3.up) * spine.rotation;
             Vector3 forward = Quaternion.AngleAxis(yaw, Vector3.up) * body.forward, across = Vector3.Cross(Vector3.up, forward);
-            chest.rotation = Quaternion.AngleAxis((-10f + 4f * wave) * weight, across) * chest.rotation;
+            chest.rotation = Quaternion.AngleAxis(Lean * wave * weight, Vector3.up) * Quaternion.AngleAxis(-6f * weight, across) * chest.rotation;
 
             // Посох остаётся в той же ладони и качается вместе с ней.
             Vector3 grip = Quaternion.Inverse(hand.rotation) * (staff.position - hand.position);
             Quaternion hold = Quaternion.Inverse(hand.rotation) * staff.rotation;
-            Quaternion shake = Quaternion.AngleAxis((Tilt + Swing * wave) * weight, across) * hand.rotation;
-            Vector3 place = hand.position + (Vector3.up * (Lift + 0.05f * wave) + forward * (Reach + 0.1f * wave)) * weight;
+            Quaternion shake = Quaternion.AngleAxis(Swing * wave * weight, Vector3.up) * Quaternion.AngleAxis(Tilt * weight, across) * hand.rotation;
+            Vector3 place = hand.position + (Vector3.up * Lift + forward * Reach + across * Sweep * wave) * weight;
             Bend(place, Vector3.Cross(Vector3.up, place - upper.position));
             hand.rotation = shake;
             staff.rotation = hand.rotation * hold;

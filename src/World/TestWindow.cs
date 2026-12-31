@@ -35,7 +35,7 @@ namespace NecroWorld
         {
             { "Бирюзовый: луч", "NagualBuckler" }, { "Золотой: сильный луч", "NagualSniperBuckler" },
             { "Красный: мощный луч", "NagualSpinnerBuckler" }, { "Зелёный: шар", "NagualHunterBuckler" },
-            { "Фиолетовый: крик вперёд", "NagualWailerBuckler" }
+            { "Фиолетовый: усиление", "NagualWailerBuckler" }
         };
         static readonly string[,] Enemies =
         {
@@ -64,6 +64,7 @@ namespace NecroWorld
         static Type doors; // мод дверей или null, если он не установлен
         Action todo;
         Banner banner;
+        Sheet sheet;
         GUIStyle panel, title, button, pressed, text;
 
         public static void Patch(Harmony harmony)
@@ -101,7 +102,20 @@ namespace NecroWorld
             get { return LazySingletonBehavior<NetworkManager>.HasInstance && LazySingletonBehavior<NetworkManager>.Instance.IsSimulationServer; }
         }
 
-        void Start() { doors = AccessTools.TypeByName("NecroDoors.Doors"); }
+        void Start()
+        {
+            doors = AccessTools.TypeByName("NecroDoors.Doors");
+            sheet = gameObject.AddComponent<Sheet>();
+            sheet.enabled = false;
+            sheet.Window = this;
+        }
+
+        // Рисует окно. Отдельно, чтобы закрытое окно ничего не стоило: даже пустой OnGUI мусорит в памяти на каждом кадре.
+        class Sheet : MonoBehaviour
+        {
+            public TestWindow Window;
+            void OnGUI() { Window.Draw(); }
+        }
 
         void Update()
         {
@@ -112,6 +126,7 @@ namespace NecroWorld
                 if (Hero != null) isOpen = !isOpen;
                 else Say("Окно проверки открывается, когда герой уже в игре");
             }
+            if (sheet.enabled != isOpen) sheet.enabled = isOpen;
             if (todo == null) return;
             Action action = todo;
             todo = null;
@@ -127,7 +142,7 @@ namespace NecroWorld
 
         // ---- Вид
 
-        void OnGUI()
+        void Draw()
         {
             if (!isOpen) return;
             Actor hero = Hero;
@@ -204,8 +219,9 @@ namespace NecroWorld
 
             GUILayout.Label("Лавка", title);
             GUILayout.BeginHorizontal();
-            if (Press("Поставить Химика")) todo = delegate { Put(hero, Shop, 5f); };
-            if (Press("Поставить Старика")) todo = delegate { Put(hero, OldMan, 4f); };
+            if (Press("Химик рядом")) todo = delegate { Put(hero, Shop, 5f); };
+            if (Press("Старик рядом")) todo = delegate { Put(hero, OldMan, 4f); };
+            if (Press("Вернуть Старика")) todo = ReturnOldMan;
             GUILayout.EndHorizontal();
             if (Press("Убрать поставленное (" + placed.Count + ")")) todo = RemovePlaced;
 
@@ -234,7 +250,7 @@ namespace NecroWorld
             }
             GUILayout.BeginHorizontal();
             if (Press("Подойти к нему")) todo = delegate { BrazenHead.Approach(hero); };
-            if (Press("Прошла минута")) todo = delegate { BrazenHead.Wait(hero); };
+            if (Press("+15 секунд")) todo = delegate { BrazenHead.Wait(hero); };
             if (Press("Успокоить")) todo = delegate { BrazenHead.Calmly(hero); };
             GUILayout.EndHorizontal();
             GUI.enabled = true;
@@ -297,6 +313,15 @@ namespace NecroWorld
             t.Apply();
             DontDestroyOnLoad(t);
             return t;
+        }
+
+        // Как будто ушедший Старик уже переждал свои пять минут.
+        void ReturnOldMan()
+        {
+            Type man = AccessTools.TypeByName("NecroMerchant.OldMan");
+            MethodInfo back = man == null ? null : AccessTools.Method(man, "Hurry");
+            if (back == null) Say("Мод Старика не установлен или старый");
+            else if ((int)back.Invoke(null, null) == 0) Say("Старик никуда не уходил");
         }
 
         // ---- Оружие

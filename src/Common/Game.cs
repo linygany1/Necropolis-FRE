@@ -28,6 +28,7 @@ namespace NecroMods
     }
 
     // Строка на экране, гаснет сама.
+    // Пока показывать нечего, компонент выключен: сам вызов OnGUI создаёт мусор в памяти на каждом кадре, и от его уборки игра дёргается.
     // Создавать не раньше первого кадра: BepInEx запускает моды до того, как движок готов рисовать текст, и игра падает.
     public class Banner : MonoBehaviour
     {
@@ -40,6 +41,8 @@ namespace NecroMods
         {
             Banner b = host.AddComponent<Banner>();
             b.height = height;
+            b.useGUILayout = false;
+            b.enabled = false;
             return b;
         }
 
@@ -47,11 +50,12 @@ namespace NecroMods
         {
             this.text = text;
             until = Time.realtimeSinceStartup + seconds;
+            enabled = true;
         }
 
         void OnGUI()
         {
-            if (text == null || Time.realtimeSinceStartup > until) return;
+            if (Time.realtimeSinceStartup > until) { enabled = false; return; }
             GUIStyle style = new GUIStyle(GUI.skin.label);
             style.alignment = TextAnchor.MiddleCenter;
             style.fontSize = Mathf.Max(16, Screen.height / 45);

@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace NecroShields
 {
-    // Щиты Нагуалей. Толчок заряженным щитом делает то же, что и сам Нагуаль, с которого он снят, и щит гаснет на 10 секунд.
+    // Щиты Нагуалей. Толчок заряженным щитом делает то же, что и сам Нагуаль, с которого он снят, и щит гаснет на 10 секунд, а фиолетовый на 3 минуты.
     // Способность запускает только владелец героя, другим участникам её пересылает сама игра. Как ведут себя луч и шар,
     // у каждого участника решает этот же код.
     public static class Shields
@@ -21,6 +21,7 @@ namespace NecroShields
             public int Attack, Heft;    // и сила его удара
             public Color Glow;          // цвет его пламени
             public float Beam;          // сколько горит луч
+            public float Cooldown = 10f;
         }
 
         static readonly Dictionary<string, Power> Powers = new Dictionary<string, Power>
@@ -29,16 +30,12 @@ namespace NecroShields
             { "NagualSniperBuckler", new Power { Effects = "Shoot_NagualSniperBeam", OnStrike = "Blast1", Attack = 1, Heft = 5, Beam = 0.45f, Glow = new Color(3f, 1.4f, 0.05f, 2f) } },
             { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 0.45f, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
             { "NagualHunterBuckler", new Power { Effects = "Shoot_NagualHunterBeam", OnStrike = "Blast1", Attack = 1, Heft = 2, Glow = new Color(0.4f, 2.6f, 0.1f, 2f) } },
-            { "NagualWailerBuckler", new Power { Effects = Scream + "," + Shove, Heft = 5, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
+            { "NagualWailerBuckler", new Power { Effects = Boost + "," + Wave, Cooldown = 180f, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
         };
 
-        const string Scream = "Shoot_NagualWailBlast_Dmg", Shove = "Shoot_NagualWailBlast_Push", PlainShove = "ShieldWailKnockback";
+        const string Boost = "Shoot_NagualWailWave"; // им фиолетовый Нагуаль усиливает своих: скорость и сила удара на 7 секунд
         const string Wave = "FX_AoE2";
-        const float ScreamPower = 0.5f; // доля урона самого Нагуаля
-        const float ExtraShove = 8f;    // у Нагуаля толчок 10
-        const float ScreamReach = 5f, ScreamAngle = 35f, ScreamNear = 1.2f; // метры вперёд и градусы в каждую сторону
         const string Hand = "j_l_weapon", MoveSet = "ms-weapon-shield-buckler", Orb = "NagualHunterBeam";
-        const float Cooldown = 10f;
         const float FlashTime = 0.6f, FadeTime = 0.25f;
         const float BeamReach = 50f;
         const float OrbSpeed = 12f, OrbTurn = 200f; // метров и градусов в секунду. У Нагуаля шар ползёт, и толку от него было бы мало
@@ -72,7 +69,6 @@ namespace NecroShields
         static readonly Dictionary<Laser, Beam> beams = new Dictionary<Laser, Beam>();
         static readonly Dictionary<string, ActionDef> casts = new Dictionary<string, ActionDef>();
         static int world;
-        static bool isStronger;
 
         public static void Patch(Harmony harmony)
         {
@@ -81,8 +77,7 @@ namespace NecroShields
             harmony.Patch(AccessTools.Method(typeof(Actor), "_OnStrikeStart"), null, new HarmonyMethod(me, "StrikeStart"));
             harmony.Patch(AccessTools.Method(typeof(Laser), "LateUpdate"), new HarmonyMethod(me, "BeamBegin"), null, null, new HarmonyMethod(me, "BeamEnd"), null);
             harmony.Patch(AccessTools.Method(typeof(Laser), "OnSetStrike"), new HarmonyMethod(me, "BeamStays"));
-            harmony.Patch(AccessTools.Method(typeof(Actor), "ApplyHitDamage"), new HarmonyMethod(me, "FullScream"));
-            harmony.Patch(AccessTools.Method(typeof(EffectContext), "ShouldAffect"), null, new HarmonyMethod(me, "OnlyInFront"));
+            harmony.Patch(AccessTools.Method(typeof(EffectContext), "ShouldAffect"), null, new HarmonyMethod(me, "OnlyHero"));
             harmony.Patch(AccessTools.Method(typeof(TrackingProjectile), "LateUpdate"), new HarmonyMethod(me, "FlyOrb"));
         }
 
@@ -104,7 +99,6 @@ namespace NecroShields
         public static void Update()
         {
             DropSpentBeams();
-            if (!isStronger && Game.Data != null) Strengthen();
             if (!LazySingletonBehavior<ActorManager>.HasInstance) return;
             foreach (Actor actor in LazySingletonBehavior<ActorManager>.Instance.Actors)
             {
@@ -117,7 +111,7 @@ namespace NecroShields
                 h.Shield.Hold(shield, power == null ? Color.black : power.Glow);
                 if (shield == null) continue;
                 float ready;
-                h.Shield.Set(h.Ready.TryGetValue(shield.ItemDef.id, out ready) ? Charge(Time.time - ready) : Charge(100f));
+                h.Shield.Set(h.Ready.TryGetValue(shield.ItemDef.id, out ready) ? Charge(Time.time - ready, power.Cooldown) : Charge(100f, power.Cooldown));
             }
             foreach (Actor actor in heroes.Keys) if (actor == null || !actor.gameObject.activeInHierarchy) gone.Add(actor);
             foreach (Actor actor in gone)
@@ -129,9 +123,9 @@ namespace NecroShields
         }
 
         // Заряжен: ровно светит и чуть дышит. Разряжен: обычный щит. passed: сколько прошло с тех пор, как он зарядился.
-        static float Charge(float passed)
+        static float Charge(float passed, float cooldown)
         {
-            if (passed < 0f) return Mathf.Clamp01(1f - (Cooldown + passed) / FadeTime);
+            if (passed < 0f) return Mathf.Clamp01(1f - (cooldown + passed) / FadeTime);
             float flash = Mathf.Clamp01(1f - passed / FlashTime);
             return Mathf.Clamp01(passed / 0.1f) * (1f + flash + 0.12f * Mathf.Sin(Time.time * 3f));
         }
@@ -151,12 +145,10 @@ namespace NecroShields
             Hero h = Of(__instance);
             float ready;
             if (h.Ready.TryGetValue(id, out ready) && Time.time < ready) return;
-            h.Ready[id] = Time.time + Cooldown;
+            h.Ready[id] = Time.time + power.Cooldown;
             if (!__instance.IsLocalPlayer) return;
             ActionDef cast = Cast(shove, id, power);
             GameEffectManager.ApplyEffects(cast.triggerEffects, __instance, shield, cast, null, __instance.Position);
-            if (power.Effects.StartsWith(Scream)) // волна видна там же, где бьёт
-                GameEffectManager.ApplyEffects(Effects(Wave), __instance, shield, cast, null, __instance.Position + __instance.Body.transform.forward * ScreamReach * 0.5f);
             CameraShakeEmitter.DoShake(__instance.Position, power.Beam > 0f ? 0.4f : 0.7f);
             Debug.Log("[NecroShields] power " + id);
         }
@@ -181,49 +173,13 @@ namespace NecroShields
             return Array.ConvertAll(ids.Split(','), id => Game.Data.Effects.Get(id));
         }
 
-        // Удары щитом игра сильно ослабляет. Луч и шар бьют сами по себе, а крик считается ударом щита.
-        public static void FullScream(EffectContext context, ref float damageScale)
+        // Нагуаль усиливает других Нагуалей и стражей вокруг себя, а щит только своего хозяина.
+        public static void OnlyHero(EffectContext __instance, Actor candidate, ref bool __result)
         {
             Power power;
-            if (context.effectDef == null || context.effectDef.id != Scream || !IsOurs(context.sourceWeapon, out power)) return;
-            Necro.Data.Stats.StatCollection mods = context.sourceWeapon.ItemDef.passiveMods;
-            float left = mods == null ? 1f : 1f - mods.GetValue(Stats.DiminishedDamage) / 100f;
-            if (left > 0f) damageScale *= ScreamPower / left;
-        }
-
-        // Крик щита отбрасывает дальше, чем крик самого Нагуаля.
-        static void Strengthen()
-        {
-            isStronger = true;
-            EffectDef shove = Game.Data.Effects.Get(Shove);
-            GameEffectActorMethod usual = shove.actorMethod;
-            shove.actorMethod = delegate(EffectContext context, Actor actor)
-            {
-                usual(context, actor);
-                Power power;
-                if (context.sourceActor != null && IsOurs(context.sourceWeapon, out power))
-                    actor.AddVelocity(Vector3.ProjectOnPlane(actor.Position - context.sourcePoint, Vector3.up).normalized * ExtraShove);
-            };
-        }
-
-        // У Нагуаля крик расходится во все стороны, у щита только вперёд. Обычный толчок щитом к крику не добавляем, иначе враг улетает за комнату.
-        public static void OnlyInFront(EffectContext __instance, Actor candidate, ref bool __result)
-        {
-            Power power;
-            if (!__result || __instance.effectDef == null) return;
-            string effect = __instance.effectDef.id;
-            if (effect != Scream && effect != Shove && effect != PlainShove) return;
+            if (__instance.effectDef == null || __instance.effectDef.id != Boost || !IsOurs(__instance.sourceWeapon, out power)) return;
             Actor hero = __instance.sourceActor;
-            if (hero == null || hero.Body == null || !IsOurs(__instance.sourceWeapon, out power)) return;
-            if (effect == PlainShove)
-            {
-                float ready;
-                __result = !Of(hero).Ready.TryGetValue(__instance.sourceWeapon.ItemDef.id, out ready) || Time.time < ready - Cooldown || Time.time > ready - Cooldown + 0.6f;
-                return;
-            }
-            Vector3 to = Vector3.ProjectOnPlane(candidate.Position - hero.Position, Vector3.up);
-            float gap = to.magnitude - candidate.Radius;
-            __result = gap < ScreamReach && (gap < ScreamNear ? Vector3.Angle(hero.Body.transform.forward, to) < 80f : Vector3.Angle(hero.Body.transform.forward, to) < ScreamAngle);
+            if (hero != null && hero.IsPlayer) __result = candidate == hero;
         }
 
         // ---- Луч

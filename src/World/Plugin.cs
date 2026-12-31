@@ -31,5 +31,7 @@ namespace NecroWorld
             try { BrazenHead.Update(); }
             catch (Exception e) { Debug.LogError("[NecroWorld] " + e); }
         }
+
+        void LateUpdate() { if (!isOff) BrazenHead.LateUpdate(); }
     }
 }

@@ -33,7 +33,7 @@ namespace NecroWorld
         static readonly string[] Taunts = { "Возомнил себя умным?", "Думаешь, такой хитрый?", "Усложним задачу", "Балуешься?" };
 
         const float Calm = 5f;          // столько он не замечает новых атак после каждого ответа
-        const float Cooling = 60f;      // если столько его не трогать, злость убавляется на один шаг
+        const float Cooling = 15f;      // если столько его не трогать, злость убавляется на один шаг
         const float BombRadius = 1.5f;  // бомба, взорвавшаяся не дальше этого от стенки, тоже атака
         const string KnightId = "ClockworkKnightSoldier", EyeKnightId = "DeathEyeClockworkKnight";
         const float KnightGap = 2.6f;
@@ -62,6 +62,7 @@ namespace NecroWorld
             public float Ready;     // раньше этого времени новых атак не замечает
             public float Touched;   // когда его трогали в последний раз, замечено это или нет
             public bool IsRed;
+            public Pieces Pieces;
             public string Said;
             public readonly List<Actor> Attackers = new List<Actor>();
         }
@@ -124,6 +125,9 @@ namespace NecroWorld
                 if (h.Stage > 0 && h.Actor != null && Time.time > h.Ready && Time.time - h.Touched > Cooling && IsHost) CoolDown(h);
         }
 
+        // Игра уже расставила его части для этого кадра.
+        public static void LateUpdate() { foreach (Head h in heads) if (h.Actor != null) h.Pieces.Gather(); }
+
         static void CoolDown(Head head)
         {
             head.Touched = Time.time;
@@ -151,7 +155,8 @@ namespace NecroWorld
             {
                 if (actor == null) continue;
                 Head head = heads.Find(h => h.Actor == actor);
-                if (head == null) heads.Add(head = new Head { Actor = actor });
+                if (head == null) heads.Add(head = new Head { Actor = actor, Pieces = new Pieces(actor) });
+                head.Pieces.Remember();
                 if (head.Wall != null) continue;
                 foreach (Collider c in Physics.OverlapSphere(Eye(actor).position, 0.5f, 1 << world))
                     if (c is BoxCollider) { head.Wall = c; Debug.Log("[NecroWorld] brazen head: " + c.name); break; }
@@ -280,7 +285,7 @@ namespace NecroWorld
             Attacked(head, hero);
         }
 
-        // Как будто его минуту не трогали.
+        // Как будто его 15 секунд не трогали.
         public static void Wait(Actor hero)
         {
             Head head = Nearest(hero.Position);
