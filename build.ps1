@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d{1,5}\.\d{1,5}\.\d{1,5}$')][string]$Version,
     [Parameter(Mandatory)][string]$Game,
-    [ValidateSet('NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization')][string[]]$Mods = @('NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization'),
+    [ValidateSet('NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization','NecroParasites','NecroGestures')][string[]]$Mods = @('NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization','NecroParasites','NecroGestures'),
     [string]$Key,
     [string]$Out
 )
@@ -49,7 +49,7 @@ foreach ($mod in $Mods) {
 $pack = Join-Path $dist 'Necropolis FRE'
 if (Test-Path -LiteralPath $pack) { Remove-Item -LiteralPath $pack -Recurse }
 New-Item -ItemType Directory -Force "$pack\update" | Out-Null
-foreach ($mod in 'NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization') {
+foreach ($mod in 'NecroStaffs','NecroCrossbows','NecroStamina','NecroFists','NecroDoors','NecroChemist','NecroWorld','NecroShields','NecroMerchant','NecroTargetLock','NecroOptimization','NecroParasites','NecroGestures') {
     if (Test-Path -LiteralPath "$update\$mod") { Copy-Item -LiteralPath "$update\$mod" -Destination "$pack\update" -Recurse }
 }
 Copy-Item -LiteralPath "$PSScriptRoot\bepinex" -Destination $pack -Recurse

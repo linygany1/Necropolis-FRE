@@ -612,10 +612,10 @@ namespace NecroWorld
             net.SendReliable(s);
         }
 
-        public static bool Receive(Actor __instance, SerializationStream stream)
+        public static bool Receive(Actor __instance, SerializationStream stream, bool __runOriginal)
         {
-            if (stream.bytes[stream.offset] != Mark) return true;
-            stream.GetByte();
+            if (!__runOriginal) return false; // сообщение уже разобрал другой мод
+            if (!Game.IsOurs(stream, Mark)) return true;
             byte kind = stream.GetByte();
             if (IsHost) return false;
             Head head = Nearest(__instance.Position);

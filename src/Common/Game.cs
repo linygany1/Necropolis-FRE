@@ -1,4 +1,5 @@
 using HBS;
+using HBS.Util;
 using Necro;
 using UnityEngine;
 
@@ -23,6 +24,15 @@ namespace NecroMods
         {
             foreach (System.Reflection.AssemblyName name in typeof(DataManager).Assembly.GetReferencedAssemblies())
                 if (name.Name == "NecroStaffMod") return true;
+            return false;
+        }
+
+        // Своё ли это сообщение. Перед каждым числом игра пишет его тип, поэтому читаем её же способом, а чужое возвращаем нетронутым.
+        public static bool IsOurs(SerializationStream stream, byte mark)
+        {
+            int start = stream.offset;
+            if (stream.GetByte() == mark) return true;
+            stream.offset = start;
             return false;
         }
     }

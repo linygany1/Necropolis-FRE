@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace NecroShields
 {
-    // Щиты Нагуалей. Толчок заряженным щитом делает то же, что и сам Нагуаль, с которого он снят, и щит гаснет на 10 секунд, а фиолетовый на 3 минуты.
+    // Щиты Нагуалей. Толчок заряженным щитом делает то же, что и сам Нагуаль, с которого он снят, и щит гаснет на 10 секунд, красный на 15, а фиолетовый на 3 минуты.
     // Способность запускает только владелец героя, другим участникам её пересылает сама игра. Как ведут себя луч и шар,
     // у каждого участника решает этот же код.
     public static class Shields
@@ -28,14 +28,15 @@ namespace NecroShields
         {
             { "NagualBuckler", new Power { Effects = "Shoot_NagualBeam", OnStrike = "Blast1", Heft = 2, Beam = 0.45f, Glow = new Color(0.15f, 2.6f, 2.1f, 2f) } },
             { "NagualSniperBuckler", new Power { Effects = "Shoot_NagualSniperBeam", OnStrike = "Blast1", Attack = 1, Heft = 5, Beam = 0.45f, Glow = new Color(3f, 1.4f, 0.05f, 2f) } },
-            { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 0.45f, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
+            { "NagualSpinnerBuckler", new Power { Effects = "Shoot_NagualSpinnerBeam", OnStrike = "Blast5", Attack = 1, Heft = 3, Beam = 0.45f, Cooldown = 15f, Glow = new Color(3f, 0.12f, 0.08f, 2f) } },
             { "NagualHunterBuckler", new Power { Effects = "Shoot_NagualHunterBeam", OnStrike = "Blast1", Attack = 1, Heft = 2, Glow = new Color(0.4f, 2.6f, 0.1f, 2f) } },
             { "NagualWailerBuckler", new Power { Effects = Boost + "," + Push, Cooldown = 180f, Glow = new Color(1.3f, 0.25f, 3f, 2f) } },
         };
 
         const string Boost = "Shoot_NagualWailWave"; // им фиолетовый Нагуаль усиливает своих: скорость и сила удара на 7 секунд
         const string Push = "Shoot_NagualWailBlast_Push"; // а этим отбрасывает врагов вокруг себя
-        const string Hand = "j_l_weapon", MoveSet = "ms-weapon-shield-buckler", Orb = "NagualHunterBeam";
+        const string Hand = "j_l_weapon", MoveSet = "ms-weapon-shield-buckler", Orb = "NagualHunterBeam", RedBeam = "NagualSpinnerBeam";
+        const float RedDamage = 0.5f; // красный луч слишком силён для игрока
         const float FlashTime = 0.6f, FadeTime = 0.25f;
         const float BeamReach = 50f;
         const float OrbSpeed = 12f, OrbTurn = 200f; // метров и градусов в секунду. У Нагуаля шар ползёт, и толку от него было бы мало
@@ -80,6 +81,7 @@ namespace NecroShields
             harmony.Patch(AccessTools.Method(typeof(EffectContext), "ShouldAffect"), null, new HarmonyMethod(me, "OnlyHero"));
             harmony.Patch(AccessTools.Method(typeof(GameEffectManager), "ExecuteEffect"), new HarmonyMethod(me, "NoShockwave"));
             harmony.Patch(AccessTools.Method(typeof(TrackingProjectile), "LateUpdate"), new HarmonyMethod(me, "FlyOrb"));
+            harmony.Patch(AccessTools.Method(typeof(Actor), "ApplyHitDamage"), new HarmonyMethod(me, "Weaken"));
         }
 
         static WeaponBody Held(Actor actor, out Power power)
@@ -195,6 +197,14 @@ namespace NecroShields
             if (!Of(hero).Ready.TryGetValue(context.sourceWeapon.ItemDef.id, out ready)) return false;
             float passed = Time.time - (ready - power.Cooldown);
             return passed > 0.8f && Time.time < ready;
+        }
+
+        // Урон считает игра хозяина, а удар ей пересылают вместе с названием луча.
+        public static void Weaken(EffectContext context, ref float damageScale)
+        {
+            if (context.sourceActor == null || !context.sourceActor.IsPlayer || context.sourceWeapon == null) return;
+            ItemDef source = context.sourceWeapon.ItemDef;
+            if (source != null && source.id == RedBeam) damageScale *= RedDamage;
         }
 
         // ---- Луч

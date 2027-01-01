@@ -17,7 +17,9 @@ namespace NecroOptimization
             if (isOff) { Debug.LogError("[NecroOptimization] old mod found, not started"); return; }
             FrameRate.Most = Config.Bind("Graphics", "MaxFps", 120, "Больше кадров в секунду игра не рисует. 0: без ограничения").Value;
             FrameRate.Background = Config.Bind("Graphics", "BackgroundFps", 30, "Кадров в секунду, пока окно игры свёрнуто или не в фокусе. 0: не снижать").Value;
-            Cleaning.Patch(new Harmony(Info.Metadata.GUID));
+            Harmony harmony = new Harmony(Info.Metadata.GUID);
+            Cleaning.Patch(harmony);
+            OldLoot.Patch(harmony);
             Debug.Log("[NecroOptimization] started " + BuildInfo.Version);
         }
 
@@ -28,6 +30,7 @@ namespace NecroOptimization
             if (isOff) return;
             FrameRate.Update();
             Cleaning.Update();
+            OldLoot.Update();
         }
     }
 }
